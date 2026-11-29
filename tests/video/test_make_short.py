@@ -514,3 +514,19 @@ def test_stage_long_links_take_and_pictures(tmp_path, monkeypatch):
     make_short._stage_media(job, "long")
     assert (pub / "take.mp4").read_bytes() == b"take"
     assert (pub / "pictures" / "p.png").read_bytes() == b"png"
+
+
+def test_sheet_labels_plain_words_no_file_names():
+    proof = {"show": "proof", "outStart": 65.2, "outEnd": 70, "said": "liquid death sells water",
+             "shot": "job/pictures/liquid-death.png"}
+    tweet = {"show": "tweet", "outStart": 5, "outEnd": 9, "said": "he tweeted never again",
+             "shot": "job/pictures/tweet-1.png"}
+    pill = {"show": "number", "outStart": 14, "outEnd": 16, "said": "forty percent", "text": "40%"}
+    card = {"show": "card", "outStart": 15.8, "outEnd": 19, "said": "x",
+            "layout": {"small": "the rule", "big": ["sell the problem before", "the offer"]}}
+    assert make_short._sheet_label(proof) == "01:05 — brand page — “liquid death sells water”"
+    assert make_short._sheet_label(tweet) == "00:05 — tweet — “he tweeted never again”"
+    assert make_short._sheet_label(pill) == "00:14 — number pill — 40%"
+    assert make_short._sheet_label(card) == (
+        "00:15 — lesson card — small: “the rule”, big: “sell the problem before the offer”")
+    assert ".png" not in make_short._sheet_label(proof) + make_short._sheet_label(tweet)

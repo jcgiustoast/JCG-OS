@@ -1,4 +1,6 @@
-"""Approval sheet for the long video: one still per moment, 3 across, "mm:ss — what it says" under each."""
+"""Approval sheet for the long video: one still per moment, 3 across, "mm:ss — what it says" under each.
+
+Labels are wrapped onto as many lines as they need (never cut short); a row grows to its tallest label."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -9,19 +11,36 @@ FONT = Path(__file__).resolve().parents[2] / "visual" / "assets" / "fonts" / "ar
 COLS = 3
 PER_PAGE = 9
 TILE_W, TILE_H = 640, 360  # a 1920x1080 still at a third
-LABEL_H = 64
 PAD = 24
+LABEL_GAP = 14  # still -> first label line
 FONT_SIZE = 26
+LINE_H = 36
 BG = (20, 20, 22)  # #141416
 INK = (255, 255, 255)
 
 
-def _fit(text: str, font: ImageFont.FreeTypeFont, limit: int) -> str:
-    if font.getlength(text) <= limit:
-        return text
-    while text and font.getlength(text + "…") > limit:
-        text = text[:-1]
-    return text.rstrip() + "…"
+def wrap_label(text: str, font: ImageFont.FreeTypeFont, limit: int) -> list[str]:
+    """Greedy word wrap to `limit` px. Every word kept; a word wider than the limit is split by letters."""
+    lines: list[str] = []
+    cur = ""
+    for word in text.split():
+        trial = f"{cur} {word}" if cur else word
+        if font.getlength(trial) <= limit:
+            cur = trial
+            continue
+        if cur:
+            lines.append(cur)
+        cur = ""
+        while font.getlength(word) > limit:  # a single over-long word: break it
+            cut = len(word)
+            while cut > 1 and font.getlength(word[:cut]) > limit:
+                cut -= 1
+            lines.append(word[:cut])
+            word = word[cut:]
+        cur = word
+    if cur:
+        lines.append(cur)
+    return lines or [""]
 
 
 def contact_sheet(stills: list[Path], labels: list[str], out: Path) -> list[Path]:
@@ -33,19 +52,24 @@ def contact_sheet(stills: list[Path], labels: list[str], out: Path) -> list[Path
     for old in out.glob("sheet-*.png"):
         old.unlink()
     font = ImageFont.truetype(str(FONT), FONT_SIZE)
-    cell_w, cell_h = TILE_W + PAD, TILE_H + LABEL_H + PAD
+    cell_w = TILE_W + PAD
     pages = []
     for p, first in enumerate(range(0, len(stills), PER_PAGE), start=1):
-        chunk = list(zip(stills[first:first + PER_PAGE], labels[first:first + PER_PAGE]))
-        rows = (len(chunk) + COLS - 1) // COLS
-        page = Image.new("RGB", (COLS * cell_w, rows * cell_h), BG)
+        chunk = [(s, wrap_label(lb, font, TILE_W))
+                 for s, lb in zip(stills[first:first + PER_PAGE], labels[first:first + PER_PAGE])]
+        rows = [chunk[i:i + COLS] for i in range(0, len(chunk), COLS)]
+        heights = [TILE_H + LABEL_GAP + max(len(ls) for _, ls in row) * LINE_H + PAD for row in rows]
+        page = Image.new("RGB", (COLS * cell_w, sum(heights)), BG)
         draw = ImageDraw.Draw(page)
-        for i, (still, label) in enumerate(chunk):
-            x = (i % COLS) * cell_w + PAD // 2
-            y = (i // COLS) * cell_h + PAD // 2
-            with Image.open(still) as im:
-                page.paste(im.convert("RGB").resize((TILE_W, TILE_H), Image.LANCZOS), (x, y))
-            draw.text((x, y + TILE_H + 14), _fit(label, font, TILE_W), font=font, fill=INK)
+        top = 0
+        for row, h in zip(rows, heights):
+            for c, (still, lines) in enumerate(row):
+                x, y = c * cell_w + PAD // 2, top + PAD // 2
+                with Image.open(still) as im:
+                    page.paste(im.convert("RGB").resize((TILE_W, TILE_H), Image.LANCZOS), (x, y))
+                for k, line in enumerate(lines):
+                    draw.text((x, y + TILE_H + LABEL_GAP + k * LINE_H), line, font=font, fill=INK)
+            top += h
         path = out / f"sheet-{p}.png"
         page.save(path)
         pages.append(path)

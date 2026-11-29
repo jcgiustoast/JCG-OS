@@ -461,16 +461,18 @@ def _bundle_long(job: Path) -> Path:
 
 
 def _sheet_label(m: dict) -> str:
-    """'mm:ss — what it says' under a still."""
+    """'mm:ss — what it is — what it says', in plain words (no file names) for Juan's approval."""
     t = max(0, int(m["outStart"]))
     mmss = f"{t // 60:02d}:{t % 60:02d}"
     if m["show"] == "number":
-        what = m["text"]
+        what = f"number pill — {m['text']}"
     elif m["show"] == "card":
         lay = m["layout"]
-        what = (f"{lay['small']}: " if lay.get("small") else "") + " ".join(lay["big"])
+        small = f"small: “{lay['small']}”, " if lay.get("small") else ""
+        what = f"lesson card — {small}big: “{' '.join(lay['big'])}”"
     else:
-        what = f"{m['show']} {Path(m['shot']).name} — “{m['said']}”"
+        kind = "brand page" if m["show"] == "proof" else "tweet"
+        what = f"{kind} — “{m['said']}”"
     return f"{mmss} — {what}"
 
 
