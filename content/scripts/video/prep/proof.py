@@ -43,6 +43,11 @@ def make_offer_mock(out: Path, title: str, lines: list[str], button: str, underl
     btf = ImageFont.truetype(str(BODY_FONT), BUTTON_SIZE)
     limit = WIDTH - 2 * PAD
     title_lines = _wrap(title, tf, limit)
+    for i, ln in enumerate(lines):
+        if bf.getlength(ln) > limit:
+            raise PrepError(f"line {i + 1} is too long for the card — shorten it")
+    if btf.getlength(button) + 2 * 56 > limit:
+        raise PrepError("the button text is too long for the card — shorten it")
     body_h = round(BODY_SIZE * 1.5)
     h = PAD + len(title_lines) * round(TITLE_SIZE * 1.1) + 36 + len(lines) * body_h + 56 + BUTTON_H + PAD
     if h > WIDTH:

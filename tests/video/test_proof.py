@@ -41,3 +41,14 @@ def test_button_is_purple(tmp_path):
         if all(abs(a - b) <= 8 for a, b in zip(img.getpixel((x, y)), (0xB0, 0x84, 0xD3)))
     ]
     assert len(found) > 50
+
+
+def test_long_line_or_button_stops(tmp_path):
+    import pytest
+
+    from content.scripts.video.prep.edl import PrepError
+
+    with pytest.raises(PrepError, match="line 2"):
+        make_offer_mock(tmp_path / "a.png", "T", ["ok", "word " * 30], "Go", 0)
+    with pytest.raises(PrepError, match="button"):
+        make_offer_mock(tmp_path / "b.png", "T", ["ok"], "Yes " * 30, 0)
