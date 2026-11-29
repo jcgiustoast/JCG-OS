@@ -1,0 +1,276 @@
+{
+ "format": "long",
+ "fps": 30,
+ "width": 1920,
+ "height": 1080,
+ "video": "job/take.mp4",
+ "duration": 54.96,
+ "spans": [
+  {
+   "srcStart": 0.92,
+   "srcEnd": 3.985,
+   "outStart": 0.0,
+   "zoom": 1.0,
+   "hard": false
+  },
+  {
+   "srcStart": 3.985,
+   "srcEnd": 6.985,
+   "outStart": 3.065,
+   "zoom": 1.15,
+   "hard": true
+  },
+  {
+   "srcStart": 6.985,
+   "srcEnd": 9.985,
+   "outStart": 6.065,
+   "zoom": 1.0,
+   "hard": true
+  },
+  {
+   "srcStart": 9.985,
+   "srcEnd": 12.985,
+   "outStart": 9.065,
+   "zoom": 1.15,
+   "hard": true
+  },
+  {
+   "srcStart": 12.985,
+   "srcEnd": 15.985,
+   "outStart": 12.065,
+   "zoom": 1.0,
+   "hard": true
+  },
+  {
+   "srcStart": 15.985,
+   "srcEnd": 18.2,
+   "outStart": 15.065,
+   "zoom": 1.15,
+   "hard": true
+  },
+  {
+   "srcStart": 19.47,
+   "srcEnd": 22.585,
+   "outStart": 17.28,
+   "zoom": 1.0,
+   "hard": true
+  },
+  {
+   "srcStart": 22.585,
+   "srcEnd": 25.585,
+   "outStart": 20.395,
+   "zoom": 1.15,
+   "hard": true
+  },
+  {
+   "srcStart": 25.585,
+   "srcEnd": 28.585,
+   "outStart": 23.395,
+   "zoom": 1.0,
+   "hard": true
+  },
+  {
+   "srcStart": 28.585,
+   "srcEnd": 31.585,
+   "outStart": 26.395,
+   "zoom": 1.15,
+   "hard": true
+  },
+  {
+   "srcStart": 31.585,
+   "srcEnd": 34.585,
+   "outStart": 29.395,
+   "zoom": 1.0,
+   "hard": true
+  },
+  {
+   "srcStart": 34.585,
+   "srcEnd": 37.585,
+   "outStart": 32.395,
+   "zoom": 1.15,
+   "hard": true
+  },
+  {
+   "srcStart": 37.585,
+   "srcEnd": 40.585,
+   "outStart": 35.395,
+   "zoom": 1.0,
+   "hard": true
+  },
+  {
+   "srcStart": 40.585,
+   "srcEnd": 43.585,
+   "outStart": 38.395,
+   "zoom": 1.15,
+   "hard": true
+  },
+  {
+   "srcStart": 43.585,
+   "srcEnd": 46.585,
+   "outStart": 41.395,
+   "zoom": 1.0,
+   "hard": true
+  },
+  {
+   "srcStart": 46.585,
+   "srcEnd": 49.585,
+   "outStart": 44.395,
+   "zoom": 1.15,
+   "hard": true
+  },
+  {
+   "srcStart": 49.585,
+   "srcEnd": 52.585,
+   "outStart": 47.395,
+   "zoom": 1.0,
+   "hard": true
+  },
+  {
+   "srcStart": 52.585,
+   "srcEnd": 55.585,
+   "outStart": 50.395,
+   "zoom": 1.15,
+   "hard": true
+  },
+  {
+   "srcStart": 55.585,
+   "srcEnd": 57.15,
+   "outStart": 53.395,
+   "zoom": 1.0,
+   "hard": true
+  }
+ ],
+ "moments": [
+  {
+   "show": "proof",
+   "outStart": 5.48,
+   "outEnd": 12.35,
+   "said": "liquid death they put water in a can and people pay more for it than for beer because the whole brand sells water",
+   "shot": "job/pictures/proof.png",
+   "imgW": 1600,
+   "imgH": 1000,
+   "box": {
+    "x": 142,
+    "y": 70,
+    "w": 1216,
+    "h": 760
+   },
+   "faceBox": {
+    "x": 1460,
+    "y": 550,
+    "w": 422,
+    "h": 508
+   },
+   "corner": "right",
+   "redact": [
+    {
+     "x": 826.0,
+     "y": 298.0,
+     "w": 395.2,
+     "h": 45.6
+    }
+   ],
+   "logo": "job/pictures/logo.png",
+   "logoBox": {
+    "x": 450,
+    "y": 870,
+    "w": 600,
+    "h": 98
+   }
+  },
+  {
+   "show": "tweet",
+   "outStart": 13.28,
+   "outEnd": 15.35,
+   "said": "he tweeted that they would never again",
+   "shot": "job/pictures/tweet.png",
+   "imgW": 1200,
+   "imgH": 640,
+   "box": {
+    "x": 500,
+    "y": 162,
+    "w": 1340,
+    "h": 715
+   },
+   "faceBox": {
+    "x": 38,
+    "y": 550,
+    "w": 422,
+    "h": 508
+   },
+   "corner": "left",
+   "highlight": {
+    "x": 544.7,
+    "y": 374.2,
+    "w": 1250.7,
+    "h": 89.3
+   }
+  },
+  {
+   "show": "number",
+   "outStart": 18.91,
+   "outEnd": 20.71,
+   "said": "forty percent",
+   "text": "40%",
+   "fontSize": 120,
+   "w": 310
+  },
+  {
+   "show": "card",
+   "outStart": 20.71,
+   "outEnd": 23.98,
+   "said": "the rule is simple you sell the problem before the offer",
+   "layout": {
+    "small": "the rule",
+    "smallSize": 56,
+    "big": [
+     "sell the problem before",
+     "the offer"
+    ],
+    "bigSize": 150
+   }
+  }
+ ],
+ "pieces": [
+  {
+   "from": 0,
+   "to": 1648
+  }
+ ],
+ "leftOut": [],
+ "shorts": [],
+ "restarts": [],
+ "zoomOriginY": 0.4,
+ "look": {
+  "bg": "#141416",
+  "grey": "#B9B9C2",
+  "purple": "#B084D3",
+  "highlightAlpha": 0.45,
+  "pill": {
+   "h": 170,
+   "radius": 85,
+   "padX": 56,
+   "cx": 480,
+   "cy": 300,
+   "popFrames": 6,
+   "fontSize": 120
+  },
+  "card": {
+   "bigSizes": [
+    150,
+    130,
+    110,
+    96
+   ],
+   "maxW": 1500,
+   "maxLines": 3,
+   "smallSize": 56
+  },
+  "faceBox": {
+   "w": 422,
+   "h": 508,
+   "mx": 38,
+   "my": 22
+  }
+ }
+}

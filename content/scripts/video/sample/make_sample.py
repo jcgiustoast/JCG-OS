@@ -3,11 +3,14 @@
     python content/scripts/video/sample/make_sample.py              (ranking)
     python content/scripts/video/sample/make_sample.py transparent  (Transparent Background)
     python content/scripts/video/sample/make_sample.py clip         (edited clip: 1080x608 podcast + proof picture)
+    python content/scripts/video/sample/make_sample.py long         (long video: 2560x1440 take, pictures, and
+                                                                     sample/edl.long.sample.json from prep/long.py)
     cd content/scripts/video
     npx remotion still src/index.ts Ranking out/still.png --props=sample/edl.sample.json --frame=45
 """
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
 import sys
@@ -82,14 +85,152 @@ def clip_media() -> None:
     print("proof underline (image px):", box)
 
 
+LONG_SCRIPT = [
+    # (text, pause in seconds after it). Words are 0.3 s each; the pause is cut.
+    ("today i want to show you three things that changed how i think about selling online", 0.0),
+    ("look at liquid death they put water in a can and people pay more for it than for beer"
+     " because the whole brand sells water", 0.0),
+    ("then the founder he tweeted that they would never again run a discount and it worked", 1.5),
+    ("their repeat rate went up forty percent in one year", 0.0),
+    ("so the rule is simple you sell the problem before the offer every time", 0.0),
+    ("and that is the part most stores skip they lead with the discount and wonder why nobody comes back"
+     " next week i will show you how we test this on a real store and what the numbers looked like"
+     " after a month of running it the same way every single day", 0.0),
+    ("if you want the checklist it is linked below and if this helped you subscribe because the next"
+     " one goes deeper into how we write the page that sells the problem first and how we know it worked"
+     " thanks for watching and i will see you in the next one", 0.0),
+]
+
+LONG_MOMENTS = {
+    "restarts": [],
+    "moments": [
+        {"show": "proof", "at": "liquid death", "until": "sells water", "picture": "proof.png",
+         "logo": "logo.png", "redact": [{"x": 900, "y": 300, "w": 520, "h": 60}]},
+        {"show": "tweet", "at": "he tweeted", "until": "never again", "picture": "tweet.png",
+         "highlight": {"x": 40, "y": 190, "w": 1120, "h": 80}},
+        {"show": "number", "at": "forty percent", "text": "40%"},
+        {"show": "card", "from": "the rule is", "to": "before the offer", "small": "the rule",
+         "big": "sell the problem before the offer"},
+    ],
+    "shorts": [],
+}
+
+
+def long_words():
+    sys.path.insert(0, str(VIDEO_DIR))
+    from prep.words import Word
+
+    words, silences, t = [], [], 1.0
+    for text, pause in LONG_SCRIPT:
+        for token in text.split():
+            words.append(Word(token, round(t, 3), round(t + 0.27, 3)))
+            t += 0.3
+        if pause:
+            silences.append((round(t - 0.03 + 0.05, 3), round(t + pause - 0.05, 3)))
+            t += pause
+    return words, silences, t + 1.0
+
+
+def store_page(path: Path) -> None:
+    """A 'store page': busy left half (product grid), plain right side at the bottom."""
+    w, h = 1600, 1000
+    im = Image.new("RGB", (w, h), (246, 246, 248))
+    d = ImageDraw.Draw(im)
+    d.rectangle([0, 0, w, 90], fill=(25, 25, 30))
+    for k in range(5):
+        d.rectangle([60 + k * 180, 30, 200 + k * 180, 60], fill=(200, 200, 210))
+    d.rectangle([60, 140, 840, 600], fill=(120, 190, 230))
+    d.ellipse([300, 220, 600, 520], fill=(250, 250, 250))
+    d.rectangle([900, 160, 1500, 230], fill=(30, 30, 30))
+    d.rectangle([900, 300, 1420, 360], fill=(110, 110, 110))  # 'customer email' (redacted)
+    d.rectangle([900, 420, 1200, 500], fill=(40, 180, 90))
+    for r in range(3):  # product grid along the bottom-left
+        for c in range(4):
+            x, y = 60 + c * 190, 640 + r * 115
+            d.rectangle([x, y, x + 160, y + 95], fill=((c * 70) % 255, (r * 90 + 60) % 255, 160))
+            d.line([x, y, x + 160, y + 95], fill=(0, 0, 0), width=6)
+    im.save(path)
+
+
+def logo(path: Path) -> None:
+    from PIL import ImageFont
+    font = ImageFont.truetype(r"C:/Windows/Fonts/arialbd.ttf", 150)
+    x0, y0, x1, y1 = font.getbbox("SAMPLE CO")
+    im = Image.new("RGBA", (x1 - x0 + 40, y1 - y0 + 40), (0, 0, 0, 0))
+    ImageDraw.Draw(im).text((20 - x0, 20 - y0), "SAMPLE CO", font=font, fill=(255, 255, 255, 255))
+    im.save(path)
+
+
+def tweet_card(path: Path) -> None:
+    """A light tweet: avatar, name, two text lines, a busy stats row on the right at the bottom."""
+    from PIL import ImageFont
+    w, h = 1200, 640
+    im = Image.new("RGB", (w, h), (255, 255, 255))
+    d = ImageDraw.Draw(im)
+    big = ImageFont.truetype(r"C:/Windows/Fonts/arial.ttf", 46)
+    bold = ImageFont.truetype(r"C:/Windows/Fonts/arialbd.ttf", 40)
+    d.ellipse([40, 40, 140, 140], fill=(176, 132, 211))
+    d.text((165, 50), "Sample Founder", font=bold, fill=(15, 20, 25))
+    d.text((165, 98), "@samplefounder", font=big, fill=(110, 118, 125))
+    d.text((40, 200), "We will never again run a discount.", font=big, fill=(15, 20, 25))
+    d.text((40, 270), "Best decision we made this year.", font=big, fill=(15, 20, 25))
+    for k in range(6):  # stats / buttons, bottom right
+        x = 640 + k * 90
+        d.rectangle([x, 470, x + 60, 600], fill=((k * 50) % 255, 90, 200 - k * 30))
+        d.line([x, 470, x + 60, 600], fill=(0, 0, 0), width=5)
+    im.save(path)
+
+
+def long_media() -> None:
+    """2560x1440 take with the source time burned in, the pictures, moments.json, and the sample edit list."""
+    sys.path.insert(0, str(VIDEO_DIR))
+    from prep.long import build_long_edl
+
+    words, silences, seconds = long_words()
+    font = r"C\:/Windows/Fonts/arial.ttf"
+    vf = (
+        f"testsrc2=size=2560x1440:rate=30:duration={seconds:.2f},"
+        rf"drawtext=fontfile='{font}':text='src %{{eif\:t\:d}}.%{{eif\:mod(t*10\,10)\:d}}':"
+        "fontsize=160:fontcolor=white:box=1:boxcolor=black:x=(w-tw)/2:y=(h-th)*0.4"
+    )
+    subprocess.run(
+        ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", vf,
+         "-f", "lavfi", "-i", f"sine=frequency=330:duration={seconds:.2f}",
+         "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+         "-c:a", "aac", "-ar", "48000", "-ac", "2", "-shortest",
+         str(JOB / "take.mp4")],
+        check=True,
+    )
+    pics = JOB / "pictures"
+    pics.mkdir(parents=True, exist_ok=True)
+    store_page(pics / "proof.png")
+    logo(pics / "logo.png")
+    tweet_card(pics / "tweet.png")
+    (JOB / "moments.json").write_text(json.dumps(LONG_MOMENTS, indent=1), encoding="utf-8")
+    edl = build_long_edl(JOB, words, silences=silences)
+    out = VIDEO_DIR / "sample" / "edl.long.sample.json"
+    out.write_text(json.dumps(edl, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(f"edit list written to {out} ({edl['duration']} s)")
+    for m in edl["moments"]:
+        print(f"  {m['show']:6} {m['outStart']:6.2f}-{m['outEnd']:6.2f} frames "
+              f"{round(m['outStart'] * 30)}-{round(m['outEnd'] * 30)} {m.get('corner', '')}")
+    for s in edl["spans"]:
+        print(f"  span out {s['outStart']:6.2f} zoom {s['zoom']} hard {s['hard']}")
+
+
 def main() -> None:
     transparent = "transparent" in sys.argv[1:]
     clip = "clip" in sys.argv[1:]
+    long = "long" in sys.argv[1:]
     if JOB.exists():
         shutil.rmtree(JOB)
     (JOB / "shots").mkdir(parents=True)
     if clip:
         clip_media()
+        print(f"sample media written to {JOB}")
+        return
+    if long:
+        long_media()
         print(f"sample media written to {JOB}")
         return
     subprocess.run(

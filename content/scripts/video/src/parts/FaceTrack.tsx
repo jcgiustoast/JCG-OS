@@ -38,7 +38,8 @@ export const FaceTrack: React.FC<{
   spans: Span[];
   fps: number;
   muted?: boolean;
-}> = ({ video, spans, fps, muted = false }) => {
+  originY?: number; // zoom origin, fraction of the height (spans with `zoom` only)
+}> = ({ video, spans, fps, muted = false, originY = 0.5 }) => {
   const src = staticFile(video);
   return (
     <AbsoluteFill>
@@ -50,17 +51,33 @@ export const FaceTrack: React.FC<{
           : toFrame(span.outStart + (span.srcEnd - span.srcStart), fps);
         const own = Math.max(1, until - from);
         const tail = blendInto(span, next); // keep showing under the next span's fade-in
+        const video = (
+          <Video
+            src={src}
+            trimBefore={toFrame(span.srcStart, fps)}
+            volume={(f) => (!muted && f < own ? 1 : 0)}
+            objectFit="cover"
+            disallowFallbackToOffthreadVideo
+            style={{ width: "100%", height: "100%" }}
+          />
+        );
         return (
           <Sequence key={i} from={from} durationInFrames={own + tail} layout="none">
             <FadeIn frames={blendInto(spans[i - 1], span)}>
-              <Video
-                src={src}
-                trimBefore={toFrame(span.srcStart, fps)}
-                volume={(f) => (!muted && f < own ? 1 : 0)}
-                objectFit="cover"
-                disallowFallbackToOffthreadVideo
-                style={{ width: "100%", height: "100%" }}
-              />
+              {span.zoom === undefined ? (
+                video
+              ) : (
+                <div
+                  style={{
+                    width: "100%",
+                    height: "100%",
+                    transform: `scale(${span.zoom})`,
+                    transformOrigin: `50% ${originY * 100}%`,
+                  }}
+                >
+                  {video}
+                </div>
+              )}
             </FadeIn>
           </Sequence>
         );
