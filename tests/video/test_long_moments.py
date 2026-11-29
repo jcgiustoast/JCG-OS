@@ -113,3 +113,8 @@ def test_pill_unit_must_be_said(said, pill):
 ])
 def test_pill_unit_said_passes(said, pill):
     check_pill(words_from(said), 2, pill)
+
+
+def test_pill_percent_as_its_own_word_passes():
+    check_pill(words_from("sales went up 40 % in one month."), 3, "40%")  # whisper writes "40", "%"
+    check_pill(words_from("it cost $ 40 there"), 2, "$40")

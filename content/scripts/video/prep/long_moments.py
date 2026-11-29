@@ -157,8 +157,9 @@ _DOLLARS = {"dollar", "dollars"}
 
 
 def _check_unit(text: str, toks: list[str], said: str) -> None:
-    """A "%" pill needs "percent"/"%" said there; a "$" pill needs "dollars"/"$" (toks = the number + one word)."""
-    clean = [_clean(t) for t in toks]
+    """A "%" pill needs "percent"/"%" said there; a "$" pill needs "dollars"/"$" (toks = the number and one word
+    either side; whisper may write "40", "%" or "$", "40" as separate words)."""
+    clean = [_clean(t) for t in toks] + [t.strip() for t in toks]
     if "%" in text and not any("%" in t or t == "percent" for t in clean):
         raise PrepError(f"the pill says “{text}” but Juan said “{said}” — no percent there")
     if "$" in text and not any("$" in t or t in _DOLLARS for t in clean):
@@ -179,7 +180,7 @@ def check_pill(kept: list[Word], at_idx: int, text: str) -> None:
         said = " ".join(window[i : i + used])
         if value != want:
             raise PrepError(f"the pill says “{text}” but Juan said “{said}”")
-        _check_unit(text, window[i : i + used + 1], said)
+        _check_unit(text, window[max(0, i - 1) : i + used + 1], said)
         return
     raise PrepError(f"the pill says “{text}” but Juan said no number there (“{' '.join(window)}”)")
 
