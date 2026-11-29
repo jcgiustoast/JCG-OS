@@ -136,3 +136,228 @@ def test_write_suggestions_lists_numbers(tmp_path):
     d = json.loads((tmp_path / "suggestions.json").read_text(encoding="utf-8"))
     assert [n["value"] for n in d["numbers"]] == ["40", "4000", "1200000"]
     assert d["numbers"][0] == {"at": 0.3, "said": "forty percent", "value": "40"}
+
+
+# ---- Task 3: moments placed, corner box, pieces, edit list, review ----
+import json as _json
+import random as _random
+
+import pytest
+from PIL import Image
+
+from content.scripts.video.prep.edl import PrepError
+from content.scripts.video.prep.long import (
+    build_long_edl,
+    check_restarts,
+    load_moments,
+    pick_corner,
+    split_pieces,
+    write_long_review,
+    write_moments_stub,
+)
+
+
+def _fill(n, tag="w"):
+    return " ".join(f"{tag}{i}" for i in range(n))
+
+
+def _job(tmp_path, moments, restarts=(), shorts=()):
+    (tmp_path / "pictures").mkdir(exist_ok=True)
+    (tmp_path / "moments.json").write_text(
+        _json.dumps({"restarts": list(restarts), "moments": moments, "shorts": list(shorts)}), encoding="utf-8"
+    )
+    return tmp_path
+
+
+def _png(path, size=(1600, 900), color=(240, 240, 240)):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", size, color).save(path)
+
+
+def _talk(middle, tail=100):
+    """20 filler words, the middle, then `tail` filler words (0.3 s each)."""
+    return words_from(f"{_fill(20, 'a')} {middle} {_fill(tail, 'z')}")
+
+
+def _inside(inner, outer_x, top, bottom):
+    return outer_x[0] <= inner["x"] and inner["x"] + inner["w"] <= outer_x[1] and top <= inner["y"] and inner["y"] + inner["h"] <= bottom
+
+
+def _apart(a, b):
+    return a["x"] + a["w"] <= b["x"] or b["x"] + b["w"] <= a["x"] or a["y"] + a["h"] <= b["y"] or b["y"] + b["h"] <= a["y"]
+
+
+def test_write_moments_stub_never_overwrites(tmp_path):
+    assert write_moments_stub(tmp_path) is True
+    assert _json.loads((tmp_path / "moments.json").read_text(encoding="utf-8")) == {"restarts": [], "moments": [], "shorts": []}
+    (tmp_path / "moments.json").write_text('{"restarts": [], "moments": [], "shorts": [], "mine": 1}', encoding="utf-8")
+    assert write_moments_stub(tmp_path) is False
+    assert "mine" in (tmp_path / "moments.json").read_text(encoding="utf-8")
+
+
+def test_restart_words_mismatch_stops():
+    w = words_from("so the the plan")
+    check_restarts(w, [{"start": 0.3, "end": 0.6, "words": "The,"}])
+    with pytest.raises(PrepError, match=r"restart at 0\.3 s doesn't match"):
+        check_restarts(w, [{"start": 0.3, "end": 0.6, "words": "a"}])
+
+
+def test_load_moments_names_the_bad_moment(tmp_path):
+    _job(tmp_path, [{"show": "number", "at": "x", "text": "4"}, {"show": "proof", "at": "y", "picture": "gone.png"}])
+    with pytest.raises(PrepError, match="Moment 2"):
+        load_moments(tmp_path)
+    _job(tmp_path, [{"show": "video", "at": "x"}])
+    with pytest.raises(PrepError, match="Moment 1"):
+        load_moments(tmp_path)
+    _png(tmp_path / "pictures" / "t.png", (400, 200))
+    _job(tmp_path, [{"show": "tweet", "at": "x", "picture": "t.png", "highlight": {"x": 300, "y": 10, "w": 200, "h": 20}}])
+    with pytest.raises(PrepError, match="Moment 1"):
+        load_moments(tmp_path)
+    _job(tmp_path, [], restarts=[{"start": 2, "end": 1, "words": "a"}])
+    with pytest.raises(PrepError, match="Restart 1"):
+        load_moments(tmp_path)
+
+
+def test_moment_phrase_not_heard_stops(tmp_path):
+    _job(tmp_path, [{"show": "number", "at": "liquid death", "text": "40%"}])
+    with pytest.raises(PrepError, match="liquid death"):
+        build_long_edl(tmp_path, _talk("forty percent"), silences=[])
+
+
+def test_overlapping_moments_stop(tmp_path):
+    _png(tmp_path / "pictures" / "p.png")
+    _job(tmp_path, [
+        {"show": "proof", "at": "alpha", "until": "gamma", "picture": "p.png"},
+        {"show": "number", "at": "beta", "text": "40%"},
+    ])
+    with pytest.raises(PrepError, match=r"Moments 1 .*and 2 .*overlap"):
+        build_long_edl(tmp_path, _talk("alpha beta forty percent gamma"), silences=[])
+
+
+def test_card_word_not_said_stops(tmp_path):
+    _job(tmp_path, [{"show": "card", "from": "it costs", "to": "almost nothing", "small": "", "big": "almost zero"}])
+    with pytest.raises(PrepError, match="zero"):
+        build_long_edl(tmp_path, _talk("it costs almost nothing"), silences=[])
+
+
+def test_card_is_on_at_least_two_seconds(tmp_path):
+    _job(tmp_path, [{"show": "card", "from": "it costs", "to": "almost nothing", "small": "it costs", "big": "almost nothing"}])
+    edl = build_long_edl(tmp_path, _talk("it costs almost nothing"), silences=[])
+    (card,) = edl["moments"]
+    assert abs(card["outEnd"] - card["outStart"] - 2.0) < 1e-6
+    assert card["layout"]["big"] == ["almost nothing"]
+
+
+def test_moment_in_last_20s_left_out(tmp_path):
+    _job(tmp_path, [{"show": "number", "at": "forty percent", "text": "40%"}])
+    edl = build_long_edl(tmp_path, _talk("forty percent", tail=30), silences=[])
+    assert edl["moments"] == []
+    assert len(edl["leftOut"]) == 1 and "end-screen" in edl["leftOut"][0]["why"]
+
+
+def test_pick_corner_prefers_plain_side(tmp_path):
+    rng = _random.Random(1)
+    im = Image.new("L", (400, 200), 200)
+    for x in range(200, 400):
+        for y in range(200):
+            im.putpixel((x, y), rng.randrange(256))
+    im.save(tmp_path / "busy.png")
+    assert pick_corner(tmp_path / "busy.png", (0, 100, 100, 100), (300, 100, 100, 100)) == "left"
+    _png(tmp_path / "flat.png", (400, 200))
+    assert pick_corner(tmp_path / "flat.png", (0, 100, 100, 100), (300, 100, 100, 100)) == "right"
+
+
+def test_proof_box_inside_content_area_and_clear_of_face_box(tmp_path):
+    _png(tmp_path / "pictures" / "home.png", (1600, 900))
+    _png(tmp_path / "pictures" / "logo.png", (800, 100), (20, 20, 20))
+    _job(tmp_path, [{"show": "proof", "at": "liquid death", "picture": "home.png", "logo": "logo.png",
+                     "redact": [{"x": 100, "y": 100, "w": 200, "h": 50}]}])
+    edl = build_long_edl(tmp_path, _talk("liquid death sells water"), silences=[])
+    (p,) = edl["moments"]
+    assert abs(p["outEnd"] - p["outStart"] - 5.0) < 1e-6
+    area = (80, 1420) if p["corner"] == "right" else (500, 1840)
+    assert _inside(p["box"], area, 70, 1080)
+    assert _inside(p["logoBox"], area, 70, 1080)
+    assert _apart(p["box"], p["faceBox"]) and _apart(p["logoBox"], p["faceBox"])
+    assert p["faceBox"]["w"] == 422 and p["faceBox"]["h"] == 508 and p["faceBox"]["y"] == 1080 - 22 - 508
+    assert p["shot"] == "job/pictures/home.png"
+    r = p["redact"][0]
+    assert r["x"] >= p["box"]["x"] and r["y"] >= p["box"]["y"] and r["w"] < 200
+
+
+def test_tweet_highlight_sits_inside_the_tweet(tmp_path):
+    _png(tmp_path / "pictures" / "t.png", (1100, 500))
+    _job(tmp_path, [{"show": "tweet", "at": "he tweeted", "picture": "t.png",
+                     "highlight": {"x": 40, "y": 210, "w": 900, "h": 120}}])
+    edl = build_long_edl(tmp_path, _talk("he tweeted never again"), silences=[])
+    (t,) = edl["moments"]
+    assert abs(t["outEnd"] - t["outStart"] - 6.0) < 1e-6
+    h, b = t["highlight"], t["box"]
+    assert b["x"] <= h["x"] and h["x"] + h["w"] <= b["x"] + b["w"] + 1
+    assert b["y"] <= h["y"] and h["y"] + h["h"] <= b["y"] + b["h"] + 1
+    assert _apart(b, t["faceBox"])
+
+
+def _spans(n):
+    return [{"srcStart": float(i), "srcEnd": float(i + 1), "outStart": float(i), "zoom": 1.0, "hard": False} for i in range(n)]
+
+
+def test_pieces_cover_all_frames_and_never_split_a_moment():
+    placed = [{"show": "number", "outStart": 175.5, "outEnd": 184.5}, {"show": "card", "outStart": 358.0, "outEnd": 363.0}]
+    pieces = split_pieces(_spans(600), placed, 600.0, 30)
+    assert len(pieces) == 3
+    assert pieces[0]["from"] == 0 and pieces[-1]["to"] == 600 * 30 - 1
+    for a, b in zip(pieces, pieces[1:]):
+        assert b["from"] == a["to"] + 1
+        assert b["from"] % 30 == 0  # at a span start
+        for m in placed:
+            assert not (m["outStart"] * 30 < b["from"] < m["outEnd"] * 30)
+    assert split_pieces(_spans(200), [], 200.0, 30) == [{"from": 0, "to": 5999}]
+
+
+def test_short_outside_30_90_seconds_stops(tmp_path):
+    _job(tmp_path, [], shorts=[{"from": "nobody buys", "to": "the trick", "why": "bold"}])
+    with pytest.raises(PrepError, match="short 1 is .* keep it 30–90 s"):
+        build_long_edl(tmp_path, _talk("nobody buys water that's the trick"), silences=[])
+
+
+def test_long_edl_shape(tmp_path, monkeypatch):
+    monkeypatch.delenv("LONG_PIECE_SECONDS", raising=False)
+    _job(tmp_path, [{"show": "number", "at": "forty percent", "text": "40%"}])
+    edl = build_long_edl(tmp_path, _talk("forty percent"), silences=[])
+    assert (edl["format"], edl["width"], edl["height"], edl["fps"]) == ("long", 1920, 1080, 30)
+    assert edl["video"] == "job/take.mp4" and edl["zoomOriginY"] == 0.4
+    assert all({"srcStart", "srcEnd", "outStart", "zoom", "hard"} <= set(s) for s in edl["spans"])
+    assert edl["pieces"] and edl["pieces"][0]["from"] == 0
+    assert edl["look"]["bg"] == "#141416" and edl["look"]["pill"]["h"] == 170
+    (n,) = edl["moments"]
+    assert n["text"] == "40%" and n["fontSize"] == 120 and n["outStart"] == 6.0
+    monkeypatch.setenv("LONG_PIECE_SECONDS", "10")
+    assert len(build_long_edl(tmp_path, _talk("forty percent"), silences=[])["pieces"]) > 1
+
+
+def test_review_lists_restarts_moments_shorts(tmp_path):
+    words = words_from(f"{_fill(20, 'a')} nobody buys the the water forty percent {_fill(150, 'b')} that's the trick {_fill(30, 'z')}")
+    _job(
+        tmp_path,
+        [{"show": "number", "at": "forty percent", "text": "40%"}, {"show": "number", "at": "b149", "text": "149"}],
+        restarts=[{"start": 6.6, "end": 6.9, "words": "the"}],
+        shorts=[{"from": "nobody buys", "to": "that's the trick", "why": "bold claim then a rule"}],
+    )
+    with pytest.raises(PrepError):  # "b149" isn't a number Juan said
+        build_long_edl(tmp_path, words, silences=[])
+    _job(
+        tmp_path,
+        [{"show": "number", "at": "forty percent", "text": "40%"}, {"show": "card", "from": "z25", "to": "z27", "small": "", "big": "z26"}],
+        restarts=[{"start": 6.6, "end": 6.9, "words": "the"}],
+        shorts=[{"from": "nobody buys", "to": "that's the trick", "why": "bold claim then a rule"}],
+    )
+    edl = build_long_edl(tmp_path, words, silences=[])
+    assert edl["restarts"][0]["words"] == "the"
+    write_long_review(edl, tmp_path / "review.md")
+    text = (tmp_path / "review.md").read_text(encoding="utf-8")
+    assert "the" in text and "00:06" in text
+    assert "40%" in text and "bold claim then a rule" in text
+    assert "end-screen" in text and "clip.json" in text
+    s = edl["shorts"][0]
+    assert 30 <= s["srcEnd"] - s["srcStart"] <= 90
