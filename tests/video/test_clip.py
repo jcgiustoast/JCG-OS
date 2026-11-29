@@ -128,3 +128,30 @@ def test_cut_window_is_wide_1080x608(tmp_path):
     assert info["fps"] == pytest.approx(30, abs=0.01)
     assert info["duration"] == pytest.approx(2.0, abs=0.1)
     assert info["has_audio"]
+
+
+def test_short_filler_is_cut_not_left_audible():
+    words = [Word("so", 0.0, 0.3), Word("um", 0.3, 0.5), Word("it", 0.5, 0.8), Word("works", 0.8, 1.1)]
+    idx = select_parts(words, _spec([("so", "works")]))
+    spans, _ = clip_spans(words, idx, [])
+    assert not any(s["srcStart"] < 0.4 < s["srcEnd"] for s in spans)
+    assert all(s["hard"] is False for s in spans)
+
+
+def test_pad_never_reaches_into_dropped_word():
+    words = [Word("so", 0.0, 0.3), Word("um", 0.3, 0.5), Word("it", 0.5, 0.8), Word("works", 0.8, 1.1)]
+    idx = select_parts(words, _spec([("so", "works")]))
+    spans, _ = clip_spans(words, idx, [])
+    for s in spans:
+        assert not (s["srcStart"] < 0.4 < s["srcEnd"])
+    # outside the part too: the word before "it" is not entered by a part starting at "it"
+    spans, _ = clip_spans(words, [[2, 3]], [])
+    assert spans[0]["srcStart"] >= 0.5 - 1e-6 - 0.1 and spans[0]["srcStart"] >= 0.4 - 1e-6
+
+
+def test_part_with_every_word_dropped_stops():
+    words = words_from("a um b")
+    with pytest.raises(PrepError, match="Part 1"):
+        select_parts(words, _spec([("um", "um")]))
+    with pytest.raises(PrepError, match="Part 2"):
+        clip_spans(words, [[0], []], [])

@@ -3,10 +3,10 @@ from __future__ import annotations
 
 import json
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
-from .cuts import keep_spans, to_out, total
+from .cuts import Span, keep_spans, to_out, total
 from .edl import LAYOUT, PrepError
 from .media import FPS
 from .pictures import _key, find_phrase
@@ -110,36 +110,67 @@ def select_parts(words: list[Word], spec: ClipSpec, fixes_fn=lambda t: t) -> lis
             while (h := _hit(heard, phrase, at)) is not None and h[1] <= last:
                 gone.update(range(h[0], h[1] + 1))
                 at = h[1] + 1
-        out.append([
-            i for i in range(first, last + 1)
-            if i not in gone and _key(heard[i].text) not in FILLERS
-        ])
+        kept = [i for i in range(first, last + 1) if i not in gone and _key(heard[i].text) not in FILLERS]
+        if not kept:
+            raise PrepError(f"Part {n}: every word was dropped, nothing left to keep")
+        out.append(kept)
     return out
+
+
+def _runs(idx: list[int]) -> list[list[int]]:
+    """Split word indices into runs of neighbours; a gap means a word was dropped there."""
+    runs: list[list[int]] = []
+    for i in idx:
+        if runs and i == runs[-1][-1] + 1:
+            runs[-1].append(i)
+        else:
+            runs.append([i])
+    return runs
+
+
+def _run_spans(words: list[Word], run: list[int], silences) -> list[Span]:
+    """Spans for one run of kept words; the padding never reaches into the word next door."""
+    chosen = [words[i] for i in run]
+    lo, hi = chosen[0].start, chosen[-1].end
+    quiet = [(max(a, lo), min(b, hi)) for a, b in silences if b > lo and a < hi]
+    spans = keep_spans(chosen, silences=quiet)
+    if not spans:
+        return spans
+    if run[0] > 0:
+        floor = (words[run[0] - 1].end + chosen[0].start) / 2
+        spans[0] = replace(spans[0], src_start=max(spans[0].src_start, round(floor, 4)))
+    if run[-1] + 1 < len(words):
+        ceil = (chosen[-1].end + words[run[-1] + 1].start) / 2
+        spans[-1] = replace(spans[-1], src_end=min(spans[-1].src_end, round(ceil, 4)))
+    out = 0.0
+    for k, sp in enumerate(spans):  # lengths may have changed: lay them end to end again
+        spans[k] = replace(sp, out_start=round(out, 4))
+        out += sp.src_end - sp.src_start
+    return spans
 
 
 def clip_spans(
     words: list[Word], parts_idx: list[list[int]], silences: list[tuple[float, float]]
 ) -> tuple[list[dict], dict[int, tuple[float, float]]]:
     """Lay the parts end to end. Returns the spans (hard=True where a part starts after the first)
-    and each kept word's start/end in the finished video."""
+    and each kept word's start/end in the finished video. A dropped word is always cut."""
     spans_out: list[dict] = []
     times: dict[int, tuple[float, float]] = {}
     offset = 0.0
     for n, idx in enumerate(parts_idx):
         if not idx:
-            continue
-        part_words = [words[i] for i in idx]
-        lo, hi = part_words[0].start, part_words[-1].end
-        quiet = [(max(a, lo), min(b, hi)) for a, b in silences if b > lo and a < hi]
-        spans = keep_spans(part_words, silences=quiet)
-        for k, s in enumerate(spans):
-            spans_out.append({
-                "srcStart": round(s.src_start, 3),
-                "srcEnd": round(s.src_end, 3),
-                "outStart": round(offset + s.out_start, 3),
-                "hard": n > 0 and k == 0,
-            })
-        for i, w in zip(idx, part_words):
-            times[i] = (round(offset + to_out(w.start, spans), 3), round(offset + to_out(w.end, spans), 3))
-        offset += total(spans)
+            raise PrepError(f"Part {n + 1}: every word was dropped, nothing left to keep")
+        for r, run in enumerate(_runs(idx)):
+            spans = _run_spans(words, run, silences)
+            for k, sp in enumerate(spans):
+                spans_out.append({
+                    "srcStart": round(sp.src_start, 3),
+                    "srcEnd": round(sp.src_end, 3),
+                    "outStart": round(offset + sp.out_start, 3),
+                    "hard": n > 0 and r == 0 and k == 0,
+                })
+            for i in run:
+                w = words[i]
+                times[i] = (round(offset + to_out(w.start, spans), 3), round(offset + to_out(w.end, spans), 3))
+            offset += total(spans)
     return spans_out, times
