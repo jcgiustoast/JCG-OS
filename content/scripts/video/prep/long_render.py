@@ -128,6 +128,16 @@ def _hash_file(h, path: Path, name: str) -> None:
     h.update(b"\0")
 
 
+def _take_key(job: Path) -> list | None:
+    """Identity of job/take.mp4 (mtime_ns + size, like make_short._face_key): a re-prepped
+    take never reuses pieces drawn from the old one. Hashing the bytes would be too slow."""
+    take = Path(job) / "take.mp4"
+    if not take.exists():
+        return None
+    st = take.stat()
+    return [st.st_mtime_ns, st.st_size]
+
+
 def piece_key(edl: dict, piece: dict, job: Path) -> str:
     """sha256 of everything a piece's frames depend on: its frame range, the spans and
     moments on screen in it, the pictures they show, layout.json and every file in src/."""
@@ -149,6 +159,7 @@ def piece_key(edl: dict, piece: dict, job: Path) -> str:
         "end": total if b >= total - 1 else None,
         "spans": [spans[j] for j in sorted(touching)],
         "moments": moments,
+        "take": _take_key(job),
     }
     h.update(json.dumps(record, sort_keys=True).encode())
     for m in moments:

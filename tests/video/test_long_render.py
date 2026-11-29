@@ -246,3 +246,16 @@ def test_join_concats_frames(tmp_path):
         check=True, capture_output=True, text=True,
     ).stdout.strip()
     assert int(frames) == 60
+
+
+def test_new_take_rerenders_every_piece(tmp_path):
+    job = tmp_path / "job"
+    edl = _edl(job)
+    _write(job, edl)
+    take = job / "take.mp4"
+    take.write_bytes(b"take one")
+    render_pieces(job, edl, tmp_path / "bundle", run=FakeRun())
+    take.write_bytes(b"take two, re-prepped")
+    run = FakeRun()
+    render_pieces(job, edl, tmp_path / "bundle", run=run)
+    assert len(run.calls) == 3
