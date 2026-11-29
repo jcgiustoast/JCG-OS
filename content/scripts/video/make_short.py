@@ -19,11 +19,21 @@ Job folder: clip.json (hand-written: source, window, parts, drop), screens.json,
 prep   -> podcast.mp4 (window cut wide, 1080x608), podcast.json, words.json, screens.json (stub, never overwritten)
 plan   -> edl.json, review.md (needs clip.json and screens.json)
 render -> as ranking; "all" for clip = plan, render. No matte step.
+
+    python content/scripts/video/make_short.py long <job_dir> --step prep|plan|sheet|render|all
+
+Job folder: raw/ (one recording), moments.json (stub, then hand-edited), pictures/, fixes.json.
+prep   -> take.mp4 (2560x1440), words.json, suggestions.json, moments.json (stub, never overwritten)
+plan   -> edl.json, review.md (needs Claude's moments.json)
+sheet  -> sheet/sheet-1.png, ... (one still per moment, for approval)
+render -> out/pieces/ (reused when unchanged), out/joined.mp4, out/<job-name>.mp4 (1920x1080, -14 LUFS, checked)
+"all" for long = plan, sheet, render. No matte step.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -50,7 +60,16 @@ from content.scripts.video.prep.clip import (  # noqa: E402
     window_note,
     write_clip_review,
 )
+from content.scripts.video.prep.long import (  # noqa: E402
+    build_long_edl,
+    normalize_wide,
+    write_long_review,
+    write_moments_stub,
+    write_suggestions,
+)
+from content.scripts.video.prep import long_render  # noqa: E402
 from content.scripts.video.prep.media import FPS, HEIGHT, WIDTH, normalize, probe  # noqa: E402
+from content.scripts.video.prep.sheet import contact_sheet  # noqa: E402
 from content.scripts.video.prep.pictures import write_stub  # noqa: E402
 from content.scripts.video.prep.transparent import (  # noqa: E402
     build_transparent_edl,
@@ -170,14 +189,56 @@ def plan_clip(job: Path) -> Path:
     return edl_path
 
 
+def prep_long(job: Path, whisper_model: str = "small") -> None:
+    from content.scripts.video.prep.transcribe import transcribe  # loads whisper; keep lazy
+
+    job = Path(job)
+    recording = find_recording(job)
+    take = job / "take.mp4"
+    print(f"normalising {recording.name} -> take.mp4 (2560x1440)", flush=True)
+    normalize_wide(recording, take)
+    print(f"transcribing (whisper {whisper_model})", flush=True)
+    words = transcribe(take, model=whisper_model)
+    save_words(words, job / "words.json")
+    write_suggestions(job, words)
+    for old in ("edl.json", "review.md"):
+        (job / old).unlink(missing_ok=True)
+    if write_moments_stub(job):
+        print("moments.json ready", flush=True)
+    else:
+        print("kept your moments.json", flush=True)
+
+
+def plan_long(job: Path) -> Path:
+    job = Path(job)
+    words_path = job / "words.json"
+    if not words_path.exists():
+        raise PrepError(f"No words.json in {job}. Run --step prep first.")
+    edl = build_long_edl(job, load_words(words_path), None)
+    edl_path = job / "edl.json"
+    edl_path.write_text(json.dumps(edl, indent=1, ensure_ascii=False), encoding="utf-8")
+    write_long_review(edl, job / "review.md")
+    print(f"review: {job / 'review.md'}", flush=True)
+    return edl_path
+
+
 PLAN_INPUTS = ("words.json", "pictures.json", "fixes.json", "headline.txt", "shots/redact.json")
 CLIP_INPUTS = ("words.json", "clip.json", "screens.json", "fixes.json")
+LONG_INPUTS = ("words.json", "moments.json", "fixes.json")
+
+
+def _with_pictures(job: Path, inputs: tuple[str, ...]) -> tuple[str, ...]:
+    pics = job / "pictures"
+    extra = sorted(f"pictures/{p.name}" for p in pics.iterdir() if p.is_file()) if pics.is_dir() else []
+    return inputs + tuple(extra)
 
 
 def _clip_inputs(job: Path) -> tuple[str, ...]:
-    pics = job / "pictures"
-    extra = sorted(f"pictures/{p.name}" for p in pics.iterdir() if p.is_file()) if pics.is_dir() else []
-    return CLIP_INPUTS + tuple(extra)
+    return _with_pictures(job, CLIP_INPUTS)
+
+
+def _long_inputs(job: Path) -> tuple[str, ...]:
+    return _with_pictures(job, LONG_INPUTS)
 
 
 def _require_fresh_edl(job: Path, inputs: tuple[str, ...] | None = None) -> None:
@@ -256,6 +317,11 @@ def _stage_media(job: Path, kind: str = "ranking") -> None:
     for name in ("face.mp4", "podcast.mp4"):
         if (job / name).is_file():
             shutil.copy2(job / name, PUBLIC_JOB / name)
+    if (job / "take.mp4").is_file():  # the long video's take can be GBs: link it, copy only if that fails
+        try:
+            os.link(job / "take.mp4", PUBLIC_JOB / "take.mp4")
+        except OSError:
+            shutil.copy2(job / "take.mp4", PUBLIC_JOB / "take.mp4")
     for name in ("shots", "matte", "pictures"):
         if (job / name).is_dir():
             shutil.copytree(job / name, PUBLIC_JOB / name)
@@ -310,12 +376,14 @@ def render(job: Path, fmt: str | None = None) -> Path:
     job = Path(job).resolve()
     edl_path = job / "edl.json"
     if not edl_path.exists():
-        step = "plan" if fmt in ("transparent", "clip") else "prep"
+        step = "plan" if fmt in ("transparent", "clip", "long") else "prep"
         raise PrepError(f"No edl.json in {job}. Run --step {step} first.")
     edl = json.loads(edl_path.read_text(encoding="utf-8"))
     kind = edl.get("format", "ranking")
     if fmt and fmt != kind:
         raise PrepError(f"this job's edit list is a {kind} short, not {fmt}.")
+    if kind == "long":
+        return render_long(job)
     if kind == "clip":
         _require_fresh_edl(job, _clip_inputs(job))
     elif kind == "transparent":
@@ -364,15 +432,158 @@ def render(job: Path, fmt: str | None = None) -> Path:
     return final
 
 
+def _load_long_edl(job: Path) -> dict:
+    """The long video's edit list, refused when missing, not long, or older than what it was built from."""
+    job = Path(job).resolve()
+    edl_path = job / "edl.json"
+    if not edl_path.exists():
+        raise PrepError(f"No edl.json in {job}. Run --step plan first.")
+    edl = json.loads(edl_path.read_text(encoding="utf-8"))
+    if edl.get("format") != "long":
+        raise PrepError(f"this job's edit list is a {edl.get('format', 'ranking')} short, not long.")
+    _require_fresh_edl(job, _long_inputs(job))
+    return edl
+
+
+def _bundle_long(job: Path) -> Path:
+    """Stage take.mp4 + pictures/, then build the Remotion bundle once (pieces and stills share it)."""
+    job = Path(job).resolve()
+    _stage_media(job, "long")
+    bundle = job / "out" / "bundle"
+    if bundle.exists():
+        shutil.rmtree(bundle)
+    bundle.parent.mkdir(parents=True, exist_ok=True)
+    started = time.monotonic()
+    subprocess.run([_npx(), "remotion", "bundle", "src/index.ts", "--out-dir", str(bundle)],
+                   cwd=VIDEO_DIR, check=True)
+    print(f"remotion bundle took {time.monotonic() - started:.1f} s", flush=True)
+    return bundle
+
+
+def _sheet_label(m: dict) -> str:
+    """'mm:ss — what it says' under a still."""
+    t = max(0, int(m["outStart"]))
+    mmss = f"{t // 60:02d}:{t % 60:02d}"
+    if m["show"] == "number":
+        what = m["text"]
+    elif m["show"] == "card":
+        lay = m["layout"]
+        what = (f"{lay['small']}: " if lay.get("small") else "") + " ".join(lay["big"])
+    else:
+        what = f"{m['show']} {Path(m['shot']).name} — “{m['said']}”"
+    return f"{mmss} — {what}"
+
+
+def _mid_frame(m: dict, fps: int) -> int:
+    """The moment's middle frame (half-up, as long_render.to_frame), kept inside the moment."""
+    a, b = long_render.to_frame(m["outStart"], fps), long_render.to_frame(m["outEnd"], fps)
+    mid = long_render.to_frame((m["outStart"] + m["outEnd"]) / 2, fps)
+    return min(max(mid, a), max(a, b - 1))
+
+
+def sheet_long(job: Path, bundle: Path | None = None) -> list[Path]:
+    """One still per moment, tiled into sheet/sheet-1.png, ... for Juan to approve before render."""
+    job = Path(job).resolve()
+    edl = _load_long_edl(job)
+    sheet_dir = job / "sheet"
+    if sheet_dir.exists():
+        shutil.rmtree(sheet_dir)
+    sheet_dir.mkdir()
+    moments = edl.get("moments", [])
+    if not moments:
+        print("no moments to show, so no sheet", flush=True)
+        return []
+    bundle = bundle or _bundle_long(job)
+    stills, labels = [], []
+    for n, m in enumerate(moments, start=1):
+        still = sheet_dir / f"moment-{n:02d}.png"
+        subprocess.run(
+            [_npx(), "remotion", "still", str(bundle), long_render.COMPOSITION, str(still),
+             f"--props={job / 'edl.json'}", f"--frame={_mid_frame(m, edl['fps'])}"],
+            cwd=VIDEO_DIR, check=True,
+        )
+        stills.append(still)
+        labels.append(_sheet_label(m))
+    pages = contact_sheet(stills, labels, sheet_dir)
+    for p in pages:
+        print(f"sheet: {p}", flush=True)
+    return pages
+
+
+def _timed(run):
+    def timed(cmd, **kw):
+        started = time.monotonic()
+        res = run(cmd, **kw)
+        print(f"  took {time.monotonic() - started:.1f} s", flush=True)
+        return res
+    return timed
+
+
+def render_long(job: Path, bundle: Path | None = None) -> Path:
+    """Pieces (unchanged ones reused) -> sound from the same cuts -> joined -> -14 LUFS -> checked."""
+    job = Path(job).resolve()
+    edl = _load_long_edl(job)
+    if not (job / "take.mp4").is_file():
+        raise PrepError(f"There is no take.mp4 in {job}. Run --step prep first.")
+    started = time.monotonic()
+    bundle = bundle or _bundle_long(job)
+    pieces = long_render.render_pieces(job, edl, bundle, run=_timed(subprocess.run))
+    out_dir = job / "out"
+    audio = out_dir / "audio.wav"
+    print("building the sound from take.mp4", flush=True)
+    long_render.build_audio(job / "take.mp4", edl["spans"], edl["fps"], audio, edl["duration"])
+    joined = out_dir / "joined.mp4"
+    long_render.join(pieces, audio, joined)
+    audio.unlink(missing_ok=True)
+    final = out_dir / f"{job.name}.mp4"
+    _loudnorm(joined, final)
+    print(f"long video render took {time.monotonic() - started:.1f} s", flush=True)
+
+    info = check_output(final)
+    problems = []
+    want_w, want_h, want_fps = edl["width"], edl["height"], edl["fps"]
+    if (info["width"], info["height"]) != (want_w, want_h):
+        problems.append(f"size {info['width']}x{info['height']}, want {want_w}x{want_h}")
+    if abs(info["fps"] - want_fps) > 0.01:
+        problems.append(f"{info['fps']} fps, want {want_fps}")
+    if abs(info["lufs"] - TARGET_LUFS) > LUFS_TOLERANCE:
+        problems.append(f"loudness {info['lufs']} LUFS, want {TARGET_LUFS} +/- {LUFS_TOLERANCE}")
+    if problems:
+        raise RenderError(f"{final} is off: " + "; ".join(problems))
+    print(f"done: {final} ({info['width']}x{info['height']}, {info['fps']:g} fps, "
+          f"{info['lufs']} LUFS)", flush=True)
+    return final
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("format", choices=["ranking", "transparent", "clip"])
+    ap.add_argument("format", choices=["ranking", "transparent", "clip", "long"])
     ap.add_argument("job", type=Path)
-    ap.add_argument("--step", choices=["prep", "plan", "matte", "render", "all"], default="all")
+    ap.add_argument("--step", choices=["prep", "plan", "matte", "sheet", "render", "all"], default="all")
     ap.add_argument("--whisper-model", default="small")
     args = ap.parse_args(argv)
 
     try:
+        if args.step == "sheet" and args.format != "long":
+            raise PrepError(f"Only the long video has a sheet step, not the {args.format} short.")
+        if args.format == "long":
+            if args.step == "matte":
+                raise PrepError("The long video has no matte step. Use prep, plan, sheet or render.")
+            if args.step == "prep":
+                prep_long(args.job, args.whisper_model)
+            elif args.step == "plan":
+                plan_long(args.job)
+            elif args.step == "sheet":
+                sheet_long(args.job)
+            elif args.step == "render":
+                render(args.job, "long")
+            else:  # all = plan, sheet, render from one bundle
+                plan_long(args.job)
+                _load_long_edl(args.job)
+                bundle = _bundle_long(args.job)
+                sheet_long(args.job, bundle)
+                render_long(args.job, bundle)
+            return 0
         if args.format == "ranking":
             if args.step in ("plan", "matte"):
                 raise PrepError(f"The ranking short has no {args.step} step. Use prep or render.")

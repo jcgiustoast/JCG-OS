@@ -433,3 +433,84 @@ def test_ranking_render_without_shots_folder_exits_2(tmp_path, monkeypatch, caps
     monkeypatch.setattr(make_short.subprocess, "run", _stop)
     assert make_short.main(["ranking", str(job), "--step", "render"]) == 2
     assert "shots folder" in capsys.readouterr().err
+
+
+# ---- long video ----
+def _ljob(tmp_path):
+    job = tmp_path / "ljob"
+    (job / "raw").mkdir(parents=True)
+    (job / "raw" / "rec.mp4").write_bytes(b"x")
+    return job
+
+
+def _fake_long_prep(monkeypatch):
+    import content.scripts.video.prep.transcribe as tr
+    monkeypatch.setattr(tr, "transcribe", lambda *a, **k: words_from("so this pan works forty percent"))
+    monkeypatch.setattr(make_short, "normalize_wide", lambda s, d: Path(d).write_bytes(b"v"))
+
+
+def test_long_prep_writes_stub_once_and_no_edl(tmp_path, monkeypatch, capsys):
+    job = _ljob(tmp_path)
+    _fake_long_prep(monkeypatch)
+    (job / "edl.json").write_text("{}")
+    (job / "review.md").write_text("r")
+    make_short.prep_long(job)
+    assert not (job / "edl.json").exists() and not (job / "review.md").exists()
+    for name in ("take.mp4", "words.json", "suggestions.json", "moments.json"):
+        assert (job / name).exists(), name
+    assert "moments.json ready" in capsys.readouterr().out
+    (job / "moments.json").write_text('{"restarts": [], "moments": [{"keep": 1}], "shorts": []}')
+    make_short.prep_long(job)
+    assert json.loads((job / "moments.json").read_text())["moments"] == [{"keep": 1}]
+    assert "kept your moments.json" in capsys.readouterr().out
+
+
+def test_long_render_refuses_stale_edl(tmp_path, monkeypatch, capsys):
+    job = _ljob(tmp_path)
+    _fake_long_prep(monkeypatch)
+    make_short.prep_long(job)
+    monkeypatch.setattr(make_short, "build_long_edl", lambda j, w, s=None: {"format": "long"})
+    monkeypatch.setattr(make_short, "write_long_review", lambda e, p: Path(p).write_text("r"))
+    make_short.plan_long(job)
+    assert (job / "edl.json").exists() and (job / "review.md").exists()
+    monkeypatch.setattr(make_short, "PUBLIC_JOB", tmp_path / "public_job")
+    monkeypatch.setattr(make_short.subprocess, "run", _stop)
+    _newer(job / "moments.json")
+    assert make_short.main(["long", str(job), "--step", "render"]) == 2
+    err = capsys.readouterr().err
+    assert "moments.json" in err and "--step plan" in err
+
+
+def test_long_render_refuses_edited_picture(tmp_path, monkeypatch, capsys):
+    job = _ljob(tmp_path)
+    (job / "edl.json").write_text(json.dumps({"format": "long"}))
+    (job / "pictures").mkdir()
+    (job / "pictures" / "p.png").write_bytes(b"x")
+    _newer(job / "pictures" / "p.png")
+    monkeypatch.setattr(make_short, "PUBLIC_JOB", tmp_path / "public_job")
+    monkeypatch.setattr(make_short.subprocess, "run", _stop)
+    assert make_short.main(["long", str(job), "--step", "sheet"]) == 2
+    assert make_short.main(["long", str(job), "--step", "render"]) == 2
+    assert "p.png" in capsys.readouterr().err
+
+
+def test_long_rejects_matte_step(tmp_path, capsys):
+    assert make_short.main(["long", str(tmp_path), "--step", "matte"]) == 2
+    assert "matte" in capsys.readouterr().err
+
+
+def test_sheet_step_only_for_long(tmp_path):
+    for fmt in ("ranking", "transparent", "clip"):
+        assert make_short.main([fmt, str(tmp_path), "--step", "sheet"]) == 2
+
+
+def test_stage_long_links_take_and_pictures(tmp_path, monkeypatch):
+    job = _ljob(tmp_path)
+    (job / "take.mp4").write_bytes(b"take")
+    (job / "pictures").mkdir()
+    (job / "pictures" / "p.png").write_bytes(b"png")
+    pub = tmp_path / "public_job"
+    monkeypatch.setattr(make_short, "PUBLIC_JOB", pub)
+    make_short._stage_media(job, "long")
+    assert (pub / "take.mp4").read_bytes() == b"take"
+    assert (pub / "pictures" / "p.png").read_bytes() == b"png"
