@@ -451,6 +451,10 @@ def _anchor(m: dict) -> str:
     return m["from"] if m["show"] == "card" else m["at"]
 
 
+MIN_ON = 1.5  # a moment on screen for less than this is a flash, not a moment
+MOMENT_NAMES = {"proof": "the brand page", "tweet": "the tweet", "number": "the number pill", "card": "the lesson card"}
+
+
 def place_moments(kept: list[Word], times: list[tuple[float, float]], moments: list[dict], duration: float,
                   job: Path) -> tuple[list[dict], list[dict]]:
     """Each moment on screen from Juan's words; returns (placed, left out in the end-screen stretch)."""
@@ -497,8 +501,15 @@ def place_moments(kept: list[Word], times: list[tuple[float, float]], moments: l
             left_out.append({"show": m["show"], "outStart": round(start, 3), "said": said, "why": END_NOTE})
             continue
         nxt = found[k + 1][2] if k + 1 < len(found) else duration
-        item = {"show": m["show"], "outStart": round(start, 3), "outEnd": round(min(end, nxt, end_cut), 3),
-                "said": said}
+        out_end = min(end, nxt, end_cut)
+        if out_end - start < MIN_ON - EPS:
+            name = MOMENT_NAMES[m["show"]]
+            if out_end == nxt and nxt < end:
+                why = f"{MOMENT_NAMES[found[k + 1][1]['show']]} right after it cuts it short; move or drop one"
+            else:
+                why = "the face-only last 20 s cuts it short; move it earlier or drop it"
+            raise PrepError(f"{name} at {_mmss(start)} would only show for {max(0.0, out_end - start):.1f} s — {why}")
+        item = {"show": m["show"], "outStart": round(start, 3), "outEnd": round(out_end, 3), "said": said}
         if m["show"] == "proof":
             item.update(_proof(job, m))
         elif m["show"] == "tweet":
