@@ -359,3 +359,60 @@ def test_step_all_passes_the_freshness_checks(tmp_path, monkeypatch):
     os.utime(old, (st.st_atime, st.st_mtime - 60))  # an out-of-date edit list; "all" plans again first
     with pytest.raises(_Reached):  # got through plan and matte up to the Remotion call
         make_short.main(["transparent", str(job), "--step", "all"])
+
+
+# ---- edited clip ----
+def _cjob(tmp_path):
+    job = tmp_path / "cjob"
+    job.mkdir()
+    src = tmp_path / "ep.mp4"
+    src.write_bytes(b"x")
+    (job / "clip.json").write_text(json.dumps({
+        "source": str(src), "window": [0, 30], "parts": [{"from": "so", "to": "works"}]}))
+    return job
+
+
+def _fake_clip_prep(monkeypatch):
+    import content.scripts.video.prep.transcribe as tr
+    monkeypatch.setattr(tr, "transcribe", lambda *a, **k: words_from("so this pan works"))
+    monkeypatch.setattr(make_short, "cut_window", lambda s, w, d: Path(d).write_bytes(b"v"))
+
+
+def test_clip_prep_writes_stub_once_and_no_edl(tmp_path, monkeypatch):
+    job = _cjob(tmp_path)
+    _fake_clip_prep(monkeypatch)
+    (job / "edl.json").write_text("{}")
+    make_short.prep_clip(job)
+    assert not (job / "edl.json").exists()
+    assert (job / "podcast.json").exists() and (job / "words.json").exists()
+    (job / "screens.json").write_text('{"key": ["x"], "screens": []}')
+    make_short.prep_clip(job)
+    assert json.loads((job / "screens.json").read_text())["key"] == ["x"]
+
+
+def test_clip_render_refuses_stale_edl(tmp_path, monkeypatch, capsys):
+    job = _cjob(tmp_path)
+    _fake_clip_prep(monkeypatch)
+    make_short.prep_clip(job)
+    (job / "edl.json").write_text(json.dumps({"format": "clip"}))
+    _newer(job / "screens.json")
+    assert make_short.main(["clip", str(job), "--step", "render"]) == 2
+    err = capsys.readouterr().err
+    assert "--step plan" in err and "screens.json" in err
+
+
+def test_clip_rejects_matte_step(tmp_path, capsys):
+    assert make_short.main(["clip", str(tmp_path), "--step", "matte"]) == 2
+    assert "matte" in capsys.readouterr().err
+
+
+def test_clip_edit_in_pictures_makes_edl_stale(tmp_path, monkeypatch, capsys):
+    job = _cjob(tmp_path)
+    _fake_clip_prep(monkeypatch)
+    make_short.prep_clip(job)
+    (job / "pictures").mkdir()
+    (job / "pictures" / "p.png").write_bytes(b"x")
+    (job / "edl.json").write_text(json.dumps({"format": "clip"}))
+    _newer(job / "pictures" / "p.png")
+    assert make_short.main(["clip", str(job), "--step", "render"]) == 2
+    assert "p.png" in capsys.readouterr().err

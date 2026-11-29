@@ -12,6 +12,13 @@ prep   -> face.mp4, words.json, pictures.json (stub, never overwritten)
 plan   -> edl.json, review.md (needs headline.txt and Claude's pictures.json)
 matte  -> matte/*.webm (cut-out of Juan for each full-screen picture, GPU)
 render -> as ranking; "all" for transparent = plan, matte, render
+
+    python content/scripts/video/make_short.py clip <job_dir> --step prep|plan|render|all
+
+Job folder: clip.json (hand-written: source, window, parts, drop), screens.json, pictures/, fixes.json.
+prep   -> podcast.mp4 (window cut wide, 1080x608), podcast.json, words.json, screens.json (stub, never overwritten)
+plan   -> edl.json, review.md (needs clip.json and screens.json)
+render -> as ranking; "all" for clip = plan, render. No matte step.
 """
 from __future__ import annotations
 
@@ -35,6 +42,14 @@ from content.scripts.video.prep.edl import (  # noqa: E402
     check_pictures_usable,
     write_review,
 )
+from content.scripts.video.prep import screens as clip_screens  # noqa: E402
+from content.scripts.video.prep.clip import (  # noqa: E402
+    build_clip_edl,
+    cut_window,
+    load_clip,
+    window_note,
+    write_clip_review,
+)
 from content.scripts.video.prep.media import FPS, HEIGHT, WIDTH, normalize, probe  # noqa: E402
 from content.scripts.video.prep.pictures import write_stub  # noqa: E402
 from content.scripts.video.prep.transparent import (  # noqa: E402
@@ -48,7 +63,7 @@ VIDEO_EXTS = {".mp4", ".mov", ".m4v", ".mkv", ".webm"}
 PUBLIC_JOB = VIDEO_DIR / "public" / "job"
 MATTE_PY = VIDEO_DIR / ".venv-matte" / "Scripts" / "python.exe"
 MATTE_MODEL = VIDEO_DIR / "models" / "rvm_resnet50_fp32.onnx"
-COMPOSITIONS = {"ranking": "Ranking", "transparent": "TransparentBackground"}
+COMPOSITIONS = {"ranking": "Ranking", "transparent": "TransparentBackground", "clip": "EditedClip"}
 TARGET_LUFS = -14.0
 LUFS_TOLERANCE = 1.0
 
@@ -122,16 +137,57 @@ def plan_transparent(job: Path) -> Path:
     return edl_path
 
 
+def prep_clip(job: Path, whisper_model: str = "small") -> None:
+    from content.scripts.video.prep.transcribe import transcribe  # loads whisper; keep lazy
+
+    job = Path(job)
+    spec = load_clip(job)
+    podcast = job / "podcast.mp4"
+    print(f"cutting the window {spec.window[0]:g}-{spec.window[1]:g} s -> podcast.mp4", flush=True)
+    cut_window(spec.source, spec.window, podcast)
+    print(f"transcribing (whisper {whisper_model})", flush=True)
+    words = transcribe(podcast, model=whisper_model)
+    save_words(words, job / "words.json")
+    (job / "podcast.json").write_text(json.dumps(window_note(spec)), encoding="utf-8")
+    for old in ("edl.json", "review.md"):
+        (job / old).unlink(missing_ok=True)
+    if clip_screens.write_stub(job):
+        print("screens.json ready", flush=True)
+    else:
+        print("kept your screens.json", flush=True)
+
+
+def plan_clip(job: Path) -> Path:
+    job = Path(job)
+    words_path = job / "words.json"
+    if not words_path.exists():
+        raise PrepError(f"No words.json in {job}. Run --step prep first.")
+    edl = build_clip_edl(job, load_words(words_path), None)
+    edl_path = job / "edl.json"
+    edl_path.write_text(json.dumps(edl, indent=1, ensure_ascii=False), encoding="utf-8")
+    write_clip_review(edl, job / "review.md")
+    print(f"review: {job / 'review.md'}", flush=True)
+    return edl_path
+
+
 PLAN_INPUTS = ("words.json", "pictures.json", "fixes.json", "headline.txt", "shots/redact.json")
+CLIP_INPUTS = ("words.json", "clip.json", "screens.json", "fixes.json")
 
 
-def _require_fresh_edl(job: Path) -> None:
-    """Transparent short: stop if the edit list is missing or older than anything it was built from."""
+def _clip_inputs(job: Path) -> tuple[str, ...]:
+    pics = job / "pictures"
+    extra = sorted(f"pictures/{p.name}" for p in pics.iterdir() if p.is_file()) if pics.is_dir() else []
+    return CLIP_INPUTS + tuple(extra)
+
+
+def _require_fresh_edl(job: Path, inputs: tuple[str, ...] | None = None) -> None:
+    """Stop if the edit list is missing or older than anything it was built from."""
+    inputs = inputs or PLAN_INPUTS
     edl_path = job / "edl.json"
     if not edl_path.exists():
         raise PrepError(f"No edl.json in {job}. Run --step plan first.")
     built = edl_path.stat().st_mtime
-    newer = [n for n in PLAN_INPUTS if (job / n).exists() and (job / n).stat().st_mtime > built]
+    newer = [n for n in inputs if (job / n).exists() and (job / n).stat().st_mtime > built]
     if newer:
         raise PrepError(
             f"The edit list is out of date: {', '.join(Path(n).name for n in newer)} changed after it was made. "
@@ -195,10 +251,12 @@ def _stage_media(job: Path) -> None:
     if PUBLIC_JOB.exists():
         shutil.rmtree(PUBLIC_JOB)
     PUBLIC_JOB.mkdir(parents=True)
-    shutil.copy2(job / "face.mp4", PUBLIC_JOB / "face.mp4")
-    shutil.copytree(job / "shots", PUBLIC_JOB / "shots")
-    if (job / "matte").is_dir():
-        shutil.copytree(job / "matte", PUBLIC_JOB / "matte")
+    for name in ("face.mp4", "podcast.mp4"):
+        if (job / name).is_file():
+            shutil.copy2(job / name, PUBLIC_JOB / name)
+    for name in ("shots", "matte", "pictures"):
+        if (job / name).is_dir():
+            shutil.copytree(job / name, PUBLIC_JOB / name)
 
 
 def _npx() -> str:
@@ -250,11 +308,14 @@ def render(job: Path, fmt: str | None = None) -> Path:
     job = Path(job).resolve()
     edl_path = job / "edl.json"
     if not edl_path.exists():
-        step = "plan" if fmt == "transparent" else "prep"
+        step = "plan" if fmt in ("transparent", "clip") else "prep"
         raise PrepError(f"No edl.json in {job}. Run --step {step} first.")
-    if fmt == "transparent" or json.loads(edl_path.read_text(encoding="utf-8")).get("format") == "transparent":
-        _require_fresh_edl(job)
     edl = json.loads(edl_path.read_text(encoding="utf-8"))
+    kind = fmt or edl.get("format")
+    if kind == "clip":
+        _require_fresh_edl(job, _clip_inputs(job))
+    elif kind == "transparent":
+        _require_fresh_edl(job)
     try:
         index = json.loads((job / "matte" / "index.json").read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
@@ -301,7 +362,7 @@ def render(job: Path, fmt: str | None = None) -> Path:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("format", choices=["ranking", "transparent"])
+    ap.add_argument("format", choices=["ranking", "transparent", "clip"])
     ap.add_argument("job", type=Path)
     ap.add_argument("--step", choices=["prep", "plan", "matte", "render", "all"], default="all")
     ap.add_argument("--whisper-model", default="small")
@@ -313,6 +374,13 @@ def main(argv: list[str] | None = None) -> int:
                 raise PrepError(f"The ranking short has no {args.step} step. Use prep or render.")
             if args.step in ("prep", "all"):
                 prep(args.job, args.whisper_model)
+        elif args.format == "clip":
+            if args.step == "matte":
+                raise PrepError("The edited clip has no matte step. Use prep, plan or render.")
+            if args.step == "prep":
+                prep_clip(args.job, args.whisper_model)
+            if args.step in ("plan", "all"):
+                plan_clip(args.job)
         else:
             if args.step == "prep":
                 prep_transparent(args.job, args.whisper_model)

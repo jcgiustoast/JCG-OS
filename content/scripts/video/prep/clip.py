@@ -7,8 +7,10 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from .cuts import Span, keep_spans, to_out, total
-from .edl import LAYOUT, PrepError
-from .media import FPS
+from . import screens as scr
+from .edl import LAYOUT, SAFE, PrepError
+from .fixes import apply_fixes, load_fixes
+from .media import FPS, HEIGHT, WIDTH, detect_silences, image_size
 from .pictures import _key, find_phrase
 from .words import Word
 
@@ -160,17 +162,121 @@ def clip_spans(
     for n, idx in enumerate(parts_idx):
         if not idx:
             raise PrepError(f"Part {n + 1}: every word was dropped, nothing left to keep")
-        for r, run in enumerate(_runs(idx)):
+        first_emitted = True
+        for run in _runs(idx):
             spans = _run_spans(words, run, silences)
-            for k, sp in enumerate(spans):
+            if not spans:
+                continue
+            for sp in spans:
                 spans_out.append({
                     "srcStart": round(sp.src_start, 3),
                     "srcEnd": round(sp.src_end, 3),
                     "outStart": round(offset + sp.out_start, 3),
-                    "hard": n > 0 and r == 0 and k == 0,
+                    "hard": n > 0 and first_emitted,
                 })
+                first_emitted = False
             for i in run:
                 w = words[i]
                 times[i] = (round(offset + to_out(w.start, spans), 3), round(offset + to_out(w.end, spans), 3))
             offset += total(spans)
     return spans_out, times
+
+
+def window_note(spec: ClipSpec) -> dict:
+    """What prep writes to podcast.json, so plan can tell the cut still matches clip.json."""
+    return {"window": [spec.window[0], spec.window[1]], "source": str(spec.source)}
+
+
+def _proof(n_job: Path, s: dict) -> dict:
+    img_w, img_h = image_size(n_job / "pictures" / s["picture"])
+    pr = CLIP["proof"]
+    scale = min(pr["w"] / img_w, pr["maxH"] / img_h)
+    w, h = round(img_w * scale), round(img_h * scale)
+    box = {"x": pr["x"] + (pr["w"] - w) // 2, "y": pr["y"], "w": w, "h": h}
+    u = s["underline"]
+    cap_y = box["y"] + h + 40
+    return {
+        "shot": f"job/pictures/{s['picture']}",
+        "imgW": img_w,
+        "imgH": img_h,
+        "box": box,
+        "underline": {"x": round(u["x"] * scale, 1), "y": round(u["y"] * scale, 1), "w": round(u["w"] * scale, 1)},
+        "captionBox": {"x": 60, "y": cap_y, "w": 880, "h": SAFE["y"] + SAFE["h"] - cap_y},
+    }
+
+
+def build_clip_edl(job: Path, words: list[Word], silences=None) -> dict:
+    job = Path(job)
+    spec = load_clip(job)
+    try:
+        made = json.loads((job / "podcast.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        made = None
+    if made != window_note(spec):
+        raise PrepError("the window changed — run --step prep again")
+    if silences is None:
+        silences = detect_silences(job / "podcast.mp4")
+    fixes = load_fixes(job)
+    fix = lambda t: apply_fixes(t, fixes)  # noqa: E731
+    parts_idx = select_parts(words, spec, fix)
+    spans, times = clip_spans(words, parts_idx, silences)
+    order = [i for idx in parts_idx for i in idx if i in times]
+    kept = [Word(fix(words[i].text), words[i].start, words[i].end) for i in order]
+    ktimes = [times[i] for i in order]
+    duration = round(max((s["outStart"] + s["srcEnd"] - s["srcStart"] for s in spans), default=0.0), 3)
+    sc = scr.load_screens(job)
+    placed = scr.place_screens(kept, ktimes, sc, duration)
+    screens = []
+    for p in placed:
+        base = {"show": p["show"], "outStart": p["outStart"], "outEnd": p["outEnd"]}
+        if p["show"] == "text":
+            base["layout"] = scr.fit_text_screen(p["small"], p["big"])
+        else:
+            base.update(_proof(job, p))
+        screens.append(base)
+    text_spans = [(s["outStart"], s["outEnd"]) for s in screens if s["show"] == "text"]
+    units = scr.caption_units(kept, ktimes, sc["key"], lambda t: t, text_spans)
+    parts = [" ".join(fix(words[i].text) for i in idx if i in times) for idx in parts_idx]
+    v = CLIP["video"]
+    c = CLIP["caption"]
+    return {
+        "format": "clip",
+        "fps": FPS,
+        "width": WIDTH,
+        "height": HEIGHT,
+        "video": "job/podcast.mp4",
+        "videoBox": {"x": 0, "y": v["y"], "w": v["w"], "h": v["h"]},
+        "duration": duration,
+        "safe": SAFE,
+        "caption": {"x": 60, "y": c["y"], "w": 880, "h": c["h"]},
+        "spans": spans,
+        "units": units,
+        "screens": screens,
+        "parts": parts,
+        "keys": list(sc["key"]),
+    }
+
+
+def write_clip_review(edl: dict, path: Path) -> None:
+    """Plain sheet for Juan: the words kept, the key words, each screen, the captions."""
+    lines = ["# Edited clip — check before render", "", f"Length: {edl['duration']:.1f} s", "", "## Words kept, part by part", ""]
+    for n, text in enumerate(edl["parts"], start=1):
+        lines.append(f"{n}. {text}")
+    lines += ["", "## Key words (big and purple), in order", ""]
+    lines += [f"- {k}" for k in edl["keys"]] or ["- none"]
+    lines += ["", "## Screens", ""]
+    for s in edl["screens"]:
+        at = f"at {s['outStart']:.1f} s for {s['outEnd'] - s['outStart']:.1f} s"
+        if s["show"] == "text":
+            lay = s["layout"]
+            small = " / ".join(lay["small"]) or "nothing"
+            lines.append(f"- text-only {at}: small: {small}; BIG: {' '.join(lay['big']).upper()}")
+        else:
+            lines.append(f"- proof picture {Path(s['shot']).name} {at}, with the red line under the marked words")
+    if not edl["screens"]:
+        lines.append("- none")
+    out = []
+    for u in edl["units"]:
+        out.append(u["text"].upper() if u["key"] else u["text"])
+    lines += ["", "## Captions as they appear", "", " ".join(out), ""]
+    Path(path).write_text(chr(10).join(lines), encoding="utf-8")
