@@ -1,11 +1,11 @@
 ---
 name: video-edit
-description: Use when Juan hands over a selfie recording and wants a finished short ("edit my video", "make the ranking short", "rank these", a phone video plus screenshots) — turns the raw recording and one screenshot per item into a ready-to-post 1080×1920 MP4 in Max Wellcopy's ranking layout, or in the Transparent Background look (title box, pictures as cards or full-screen with Juan cut out on top), in Juan's brand. Triggers for Transparent Background: "transparent background", "cut-out short", a recording plus pictures plus a headline. Also the edited clip: a 20–60 s moment of a long conversation (his podcast guest spots, later his YouTube videos) cut into a vertical short with word pops, text-only and proof screens — triggers: "edited clip", "clip this moment", "short from the podcast".
+description: Four looks. Use when Juan hands over a selfie recording and wants a finished short ("edit my video", "make the ranking short", "rank these", a phone video plus screenshots) — turns the raw recording and one screenshot per item into a ready-to-post 1080×1920 MP4 in Max Wellcopy's ranking layout, or in the Transparent Background look (title box, pictures as cards or full-screen with Juan cut out on top), in Juan's brand. Triggers for Transparent Background: "transparent background", "cut-out short", a recording plus pictures plus a headline. Also the long YouTube video (talking head): one sideways 4K take of him talking, edited 16:9 with jump cuts, proof pictures, tweets, number pills and lesson cards — triggers: "long video", "YouTube video", "edit my take". Also the edited clip: a 20–60 s moment of a long conversation (his podcast guest spots, later his YouTube videos) cut into a vertical short with word pops, text-only and proof screens — triggers: "edited clip", "clip this moment", "short from the podcast".
 ---
 
-# Video edit — the ranking short, the Transparent Background short and the edited clip
+# Video edit — the ranking short, Transparent Background, the edited clip and the long video
 
-Two formats. The ranking short is below. For Transparent Background, jump to its own section further down.
+Four looks. The ranking short is below. Transparent Background, the edited clip and the long video each have their own section further down.
 
 Raw selfie recording + one screenshot per item in, finished vertical video out. Juan gets the finished file, not a CapCut project.
 
@@ -88,3 +88,36 @@ A moment of a long 16:9 conversation in, finished vertical video out. Juan films
 7. **Show Juan** the wording (parts in order, key words, each screen) and stills of each screen (`npx remotion still src/index.ts EditedClip <png> --props=<job>/edl.json --frame=N` after staging, or render first frames). Render only after his yes.
 8. **Render:** `--step render` (or `all` = plan + render). Refuses an out-of-date edit list. Phone copy for Juan: `ffmpeg -i out/<name>.mp4 -c:v libx264 -crf 26 -c:a copy <name>-phone.mp4`, under 30 MB, SendUserFile.
 9. Post text credits the show it came from (Andrew Faris' podcast for the pan pack).
+
+# Long video (talking head)
+
+One long take of Juan talking in, finished 1920×1080 YouTube video out, edited the way Max Wellcopy edits his brand studies (study: `docs/superpowers/specs/2026-11-26-max-video-edits-research.md`). Five moves only: jump cuts on his face (closer / normal every few seconds, pauses cut), proof picture (homepage + logo), tweet (key line highlighted, his face in a corner box), number pill, lesson card. No captions, music, stickers or emoji. Last 20 s face only (end screen). Spec `docs/superpowers/specs/2026-11-29-long-video-design.md`. Code format name is `long`, composition `LongVideo`. Output −14 LUFS, checked.
+
+## What Juan hands over
+
+- **One take**, phone held sideways, 4K, its own sound (no separate mic). Original file, dropped into `<job>/raw/` (exactly one video).
+- Nothing else. Claude finds the pictures and tweets and proposes every moment. Juan approves.
+
+## Steps
+
+1. **Job folder** `content/video/<YYYY-MM-DD>-<slug>/` (gitignored). Take into `raw/`.
+2. **Prep:** `python content/scripts/video/make_short.py long <job> --step prep`. Writes `take.mp4` (working copy), `words.json`, `suggestions.json` (restarts found, numbers he said) and a `moments.json` stub that is never overwritten.
+3. **Read the transcript** (`words.json`) and fill `moments.json` at Max-like density: about one moment every 30–60 s, not every sentence. Format in the design spec. Everything is anchored on his words, in order.
+   - Brand name → `proof` (homepage picture + logo).
+   - A tweet he mentions → `tweet`, with the key line's box.
+   - A figure → `number`, text = the exact figure he said.
+   - A rule → `card`: only his words, may drop words, never add. Optional small line above.
+4. **Restarts:** start from `suggestions.json`. Some are false repeats (he says a phrase twice on purpose). Only put real restarts in `moments.json` → `restarts`. Keep the last clean version. Juan approves each.
+5. **Shorts list:** `shorts` = 30–90 s stretches: bold claim or puzzle → one concrete example with a number → a rule. Must stand alone: no "as I showed earlier". One-line why each.
+6. **Fetch pictures** in Juan's Chrome (Claude in Chrome), into `<job>/pictures/`:
+   - **Homepage:** screenshot, logo cropped from the header (or the site's own logo image if the crop looks poor). Decline cookie banners. No sign-ins. Black out personal data with the moment's `redact` boxes.
+   - **Tweet:** search X for it, crop to the tweet only so his own account never shows, get the key line's box from the page's own layout. If X won't show it, draw it: `python -m content.scripts.video.prep.tweet <job> --name "…" --handle "@…" --text "…" --key "the key line" --out tweet-1.png` (prints the highlight box). Tell Juan it's a drawn copy. If the tweet can't be pinned down, ask Juan for the link at approval.
+7. **Plan:** `--step plan` → `edl.json` + `review.md`. Stops (exit 2) with a plain message naming the moment, phrase or time that doesn't work (phrase not heard, overlap, pill figure not the number said, restart words changed). Fix `moments.json`, re-run. Never force.
+8. **Sheet:** `--step sheet` → `sheet/` picture pages. Show Juan with SendUserFile, plus in chat: each restart with the words removed, card and pill wording, the shorts list with times, anything left out (end-screen stretch). Say if a tweet is drawn, not captured.
+9. **Screen the hard limits** on the sheet: no Mars Men numbers, no ASTEROI client names, no men's-health brands, no Meta ads advice, no paid tool deals, personal data blacked out, nothing on screen he didn't say.
+10. **Render only after his yes:** `--step render` (or `all` = plan, sheet, render). Runs about 5–6 frames per second: roughly 75–90 min for a 15-min video the first time. Tell him, and run it in the background. Pieces of ~180 s render one by one.
+11. **Fixes** come by time ("at 4:30 the number is wrong"). Edit `moments.json` → plan → render. Only the touched piece re-renders. If it crashes, finished pieces are kept: re-run render to continue.
+12. **Deliver:** `<job>/out/<job-name>.mp4`, opened for Juan. He uploads to YouTube himself. No phone copy.
+13. **A chosen short:** make it with the edited clip look. `clip.json` window = the one in `review.md` for that short.
+
+Talking to Juan: same plain-speech rules as above (no file names, one bolded question at a time). Say "the number at 4:30", not a moment number.
