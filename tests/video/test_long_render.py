@@ -259,3 +259,26 @@ def test_new_take_rerenders_every_piece(tmp_path):
     run = FakeRun()
     render_pieces(job, edl, tmp_path / "bundle", run=run)
     assert len(run.calls) == 3
+
+
+def test_changed_render_settings_rerender_every_piece(tmp_path, monkeypatch):
+    from content.scripts.video.prep import long_render
+
+    config = tmp_path / "remotion.config.ts"
+    config.write_text("Config.setConcurrency(4);", encoding="utf-8")
+    monkeypatch.setattr(long_render, "REMOTION_CONFIG", config)
+    job = tmp_path / "job"
+    edl = _edl(job)
+    _write(job, edl)
+    render_pieces(job, edl, tmp_path / "bundle", run=FakeRun())
+    config.write_text("Config.setConcurrency(4); Config.setCrf(18);", encoding="utf-8")
+    run = FakeRun()
+    render_pieces(job, edl, tmp_path / "bundle", run=run)
+    assert len(run.calls) == 3
+
+
+def test_key_covers_fonts_and_lockfile():
+    from content.scripts.video.prep import long_render
+
+    names = {p.name for p in long_render._render_files()}
+    assert {"bigshoulders-extrabold.ttf", "archivo-medium.ttf", "package-lock.json", "remotion.config.ts", "layout.json"} <= names

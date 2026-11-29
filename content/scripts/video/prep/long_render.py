@@ -22,6 +22,9 @@ from .edl import LAYOUT
 VIDEO_DIR = Path(__file__).resolve().parents[1]
 SRC_DIR = VIDEO_DIR / "src"
 LAYOUT_FILE = VIDEO_DIR / "layout.json"
+REMOTION_CONFIG = VIDEO_DIR / "remotion.config.ts"
+PACKAGE_LOCK = VIDEO_DIR / "package-lock.json"
+FONTS_DIR = VIDEO_DIR.parent / "visual" / "assets" / "fonts"  # imported by src/fonts.ts
 COMPOSITION = "LongVideo"
 PART_SUFFIX = ".part.mp4"  # temp name while Remotion writes a piece; renamed when complete
 SAMPLE_RATE = 48000
@@ -167,10 +170,26 @@ def piece_key(edl: dict, piece: dict, job: Path) -> str:
             if m.get(field):
                 name = Path(m[field]).name
                 _hash_file(h, Path(job) / "pictures" / name, f"pictures/{name}")
-    _hash_file(h, LAYOUT_FILE, "layout.json")
-    for f in sorted(p for p in SRC_DIR.rglob("*") if p.is_file()):
-        _hash_file(h, f, f.relative_to(SRC_DIR).as_posix())
+    for f in _render_files():
+        _hash_file(h, f, _label(f))
     return h.hexdigest()
+
+
+def _label(f: Path) -> str:
+    """Path relative to content/scripts, so the key doesn't depend on where the repo sits."""
+    try:
+        return f.resolve().relative_to(VIDEO_DIR.parent).as_posix()
+    except ValueError:
+        return f.name
+
+
+def _render_files() -> list[Path]:
+    """Files every piece is drawn with: layout, render settings, locked package versions,
+    the brand fonts src/fonts.ts imports (whole folder), and every file under src/."""
+    fixed = [LAYOUT_FILE, REMOTION_CONFIG, PACKAGE_LOCK]
+    fonts = sorted(p for p in FONTS_DIR.rglob("*") if p.is_file()) if FONTS_DIR.is_dir() else []
+    src = sorted(p for p in SRC_DIR.rglob("*") if p.is_file())
+    return fixed + fonts + src
 
 
 def _npx() -> str:
