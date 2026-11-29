@@ -4,7 +4,7 @@
 // mounted twice, so the face stays one recording from start to end.
 import React from "react";
 import { useCurrentFrame } from "remotion";
-import { Box, LongEdl, toFrame } from "../edl";
+import { Box, LongEdl, longFrames, toFrame } from "../edl";
 import { FaceTrack } from "./FaceTrack";
 
 const RADIUS = 16;
@@ -25,7 +25,13 @@ export const LongFace: React.FC<{ edl: LongEdl }> = ({ edl }) => {
     : { left: 0, top: 0, width: edl.width, height: edl.height, borderRadius: 0 };
   return (
     <div style={{ position: "absolute", overflow: "hidden", zIndex: 2, ...geometry }}>
-      <FaceTrack video={edl.video} spans={edl.spans} fps={edl.fps} originY={edl.zoomOriginY} />
+      <FaceTrack
+        video={edl.video}
+        spans={edl.spans}
+        fps={edl.fps}
+        originY={edl.zoomOriginY}
+        totalFrames={longFrames(edl.duration, edl.fps)}
+      />
     </div>
   );
 };

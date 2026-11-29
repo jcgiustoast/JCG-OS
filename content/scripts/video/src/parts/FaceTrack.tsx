@@ -24,7 +24,7 @@ const BLEND = LAYOUT.cut.blendFrames;
 const BLEND_MAX_REMOVED = LAYOUT.cut.blendMaxRemoved;
 
 const blendInto = (a: Span | undefined, b: Span | undefined): number =>
-  a && b && !b.hard && b.srcStart - a.srcEnd <= BLEND_MAX_REMOVED ? BLEND : 0;
+  a && b && !b.hard && a.zoom === b.zoom && b.srcStart - a.srcEnd <= BLEND_MAX_REMOVED ? BLEND : 0;
 
 const FadeIn: React.FC<{ frames: number; children: React.ReactNode }> = ({ frames, children }) => {
   const frame = useCurrentFrame();
@@ -39,7 +39,8 @@ export const FaceTrack: React.FC<{
   fps: number;
   muted?: boolean;
   originY?: number; // zoom origin, fraction of the height (spans with `zoom` only)
-}> = ({ video, spans, fps, muted = false, originY = 0.5 }) => {
+  totalFrames?: number; // long video: the composition's length; the last span runs to it
+}> = ({ video, spans, fps, muted = false, originY = 0.5, totalFrames }) => {
   const src = staticFile(video);
   return (
     <AbsoluteFill>
@@ -48,7 +49,9 @@ export const FaceTrack: React.FC<{
         const next = spans[i + 1];
         const until = next
           ? toFrame(next.outStart, fps)
-          : toFrame(span.outStart + (span.srcEnd - span.srcStart), fps);
+          : totalFrames !== undefined
+            ? totalFrames // the last span owns every frame up to the end (no background-only last frame)
+            : toFrame(span.outStart + (span.srcEnd - span.srcStart), fps);
         const own = Math.max(1, until - from);
         const tail = blendInto(span, next); // keep showing under the next span's fade-in
         const video = (

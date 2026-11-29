@@ -4,7 +4,7 @@ import sample from "../sample/edl.sample.json";
 import transparentSample from "../sample/edl.transparent.sample.json";
 import clipSample from "../sample/edl.clip.sample.json";
 import longSample from "../sample/edl.long.sample.json";
-import { ClipProps, EdlProps, LongProps, TransparentProps } from "./edl";
+import { ClipProps, EdlProps, LongProps, TransparentProps, longFrames } from "./edl";
 import { EditedClip } from "./EditedClip";
 import { LongVideo } from "./LongVideo";
 import { Ranking } from "./Ranking";
@@ -17,11 +17,10 @@ const calculateMetadata = ({ props }: { props: { duration: number; fps: number; 
   height: props.height,
 });
 
-// Long video: the same frame count prep/long.py splits into pieces,
-// ceil(round(duration * fps, 6)), so 10.1 s at 30 fps is 303 frames, not 304.
+// Long video: the same frame count prep/long.py splits into pieces (see longFrames).
 const longMetadata = ({ props }: { props: { duration: number; fps: number; width: number; height: number } }) => ({
   ...calculateMetadata({ props }),
-  durationInFrames: Math.max(1, Math.ceil(Number((props.duration * props.fps).toFixed(6)))),
+  durationInFrames: longFrames(props.duration, props.fps),
 });
 
 export const Root: React.FC = () => (

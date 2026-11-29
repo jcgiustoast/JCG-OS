@@ -208,5 +208,10 @@ export type LongProps = LongEdl & Record<string, unknown>;
 
 export const toFrame = (seconds: number, fps: number): number => Math.round(seconds * fps);
 
+// Long video length in frames, as prep/long.py counts it: ceil(round(duration * fps, 6)),
+// so 10.1 s at 30 fps is 303 frames, not 304.
+export const longFrames = (duration: number, fps: number): number =>
+  Math.max(1, Math.ceil(Number((duration * fps).toFixed(6))));
+
 // Screenshot shows this long after its item's cut (the badge shows on the cut).
 export const SHOT_DELAY = 0.2;
