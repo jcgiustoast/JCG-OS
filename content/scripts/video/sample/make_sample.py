@@ -2,6 +2,7 @@
 
     python content/scripts/video/sample/make_sample.py              (ranking)
     python content/scripts/video/sample/make_sample.py transparent  (Transparent Background)
+    python content/scripts/video/sample/make_sample.py clip         (edited clip: 1080x608 podcast + proof picture)
     cd content/scripts/video
     npx remotion still src/index.ts Ranking out/still.png --props=sample/edl.sample.json --frame=45
 """
@@ -55,11 +56,42 @@ def alpha_webm(path: Path, src_start: float, seconds: float) -> None:
     )
 
 
+def clip_media() -> None:
+    """1080x608 'podcast' with the source time burned in, plus a proof picture."""
+    sys.path.insert(0, str(VIDEO_DIR))
+    from prep.proof import make_offer_mock
+
+    font = r"C\:/Windows/Fonts/arial.ttf"
+    vf = (
+        "testsrc2=size=1080x608:rate=30:duration=16,"
+        rf"drawtext=fontfile='{font}':text='src %{{eif\:t\:d}}.%{{eif\:mod(t*10\,10)\:d}}':"
+        "fontsize=80:fontcolor=white:box=1:boxcolor=black:x=40:y=40"
+    )
+    subprocess.run(
+        ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", vf,
+         "-f", "lavfi", "-i", "sine=frequency=330:duration=16",
+         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest",
+         str(JOB / "podcast.mp4")],
+        check=True,
+    )
+    box = make_offer_mock(
+        JOB / "pictures" / "proof.png", "Your order is confirmed",
+        ["Add the 13 pan pack to your order", "Free shipping on this order"],
+        "Add to order", 0,
+    )
+    print("proof underline (image px):", box)
+
+
 def main() -> None:
     transparent = "transparent" in sys.argv[1:]
+    clip = "clip" in sys.argv[1:]
     if JOB.exists():
         shutil.rmtree(JOB)
     (JOB / "shots").mkdir(parents=True)
+    if clip:
+        clip_media()
+        print(f"sample media written to {JOB}")
+        return
     subprocess.run(
         [
             "ffmpeg", "-y", "-loglevel", "error",

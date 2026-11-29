@@ -2,7 +2,9 @@ import React from "react";
 import { Composition } from "remotion";
 import sample from "../sample/edl.sample.json";
 import transparentSample from "../sample/edl.transparent.sample.json";
-import { EdlProps, TransparentProps } from "./edl";
+import clipSample from "../sample/edl.clip.sample.json";
+import { ClipProps, EdlProps, TransparentProps } from "./edl";
+import { EditedClip } from "./EditedClip";
 import { Ranking } from "./Ranking";
 import { TransparentBackground } from "./TransparentBackground";
 
@@ -29,6 +31,16 @@ export const Root: React.FC = () => (
     id="TransparentBackground"
     component={TransparentBackground}
     defaultProps={transparentSample as unknown as TransparentProps}
+    calculateMetadata={calculateMetadata}
+    durationInFrames={1}
+    fps={30}
+    width={1080}
+    height={1920}
+  />
+  <Composition
+    id="EditedClip"
+    component={EditedClip}
+    defaultProps={clipSample as unknown as ClipProps}
     calculateMetadata={calculateMetadata}
     durationInFrames={1}
     fps={30}

@@ -3,7 +3,7 @@
 
 export type Box = { x: number; y: number; w: number; h: number };
 
-export type Span = { srcStart: number; srcEnd: number; outStart: number };
+export type Span = { srcStart: number; srcEnd: number; outStart: number; hard?: boolean };
 
 // Score badge anchor (px): right edge and top; it grows leftwards for "10/10".
 export type BadgeAnchor = { right: number; top: number; h: number };
@@ -86,6 +86,49 @@ export type TransparentEdl = {
 };
 
 export type TransparentProps = TransparentEdl & Record<string, unknown>;
+
+// ---- Edited clip look (prep/clip.py) ----
+
+export type Unit = { text: string; key: boolean; fontSize: number; outStart: number; outEnd: number };
+
+export type TextLayout = {
+  small: string[];
+  smallSize: number;
+  big: string[];
+  bigSize: number;
+  lineHeight: number;
+};
+
+export type ClipScreen =
+  | { show: "text"; outStart: number; outEnd: number; layout: TextLayout }
+  | {
+      show: "proof";
+      outStart: number;
+      outEnd: number;
+      shot: string;
+      imgW: number;
+      imgH: number;
+      box: Box;
+      underline: { x: number; y: number; w: number }; // px relative to box
+      captionBox: Box;
+    };
+
+export type ClipEdl = {
+  format: "clip";
+  fps: number;
+  width: number;
+  height: number;
+  video: string;
+  videoBox: Box;
+  duration: number;
+  safe: Box;
+  caption: Box;
+  spans: Span[];
+  units: Unit[];
+  screens: ClipScreen[];
+};
+
+export type ClipProps = ClipEdl & Record<string, unknown>;
 
 export const toFrame = (seconds: number, fps: number): number => Math.round(seconds * fps);
 

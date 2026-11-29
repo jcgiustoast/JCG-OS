@@ -1,0 +1,153 @@
+{
+ "format": "clip",
+ "fps": 30,
+ "width": 1080,
+ "height": 1920,
+ "video": "job/podcast.mp4",
+ "videoBox": {
+  "x": 0,
+  "y": 560,
+  "w": 1080,
+  "h": 608
+ },
+ "duration": 12.0,
+ "safe": {
+  "x": 60,
+  "y": 260,
+  "w": 880,
+  "h": 1220
+ },
+ "caption": {
+  "x": 60,
+  "y": 1200,
+  "w": 880,
+  "h": 280
+ },
+ "spans": [
+  {
+   "srcStart": 1.0,
+   "srcEnd": 5.0,
+   "outStart": 0.0,
+   "hard": false
+  },
+  {
+   "srcStart": 5.2,
+   "srcEnd": 7.2,
+   "outStart": 4.0,
+   "hard": false
+  },
+  {
+   "srcStart": 10.0,
+   "srcEnd": 14.0,
+   "outStart": 6.0,
+   "hard": true
+  },
+  {
+   "srcStart": 3.0,
+   "srcEnd": 5.0,
+   "outStart": 10.0,
+   "hard": true
+  }
+ ],
+ "units": [
+  {
+   "text": "this",
+   "key": false,
+   "fontSize": 60,
+   "outStart": 0.2,
+   "outEnd": 0.6
+  },
+  {
+   "text": "post-purchase",
+   "key": true,
+   "fontSize": 150,
+   "outStart": 0.6,
+   "outEnd": 1.5
+  },
+  {
+   "text": "email",
+   "key": false,
+   "fontSize": 60,
+   "outStart": 1.5,
+   "outEnd": 3.0
+  },
+  {
+   "text": "countless times",
+   "key": true,
+   "fontSize": 130,
+   "outStart": 4.2,
+   "outEnd": 5.5
+  },
+  {
+   "text": "works",
+   "key": false,
+   "fontSize": 60,
+   "outStart": 6.1,
+   "outEnd": 6.9
+  },
+  {
+   "text": "every time",
+   "key": false,
+   "fontSize": 60,
+   "outStart": 9.3,
+   "outEnd": 9.9
+  },
+  {
+   "text": "13 pan pack",
+   "key": true,
+   "fontSize": 150,
+   "outStart": 10.2,
+   "outEnd": 11.2
+  }
+ ],
+ "screens": [
+  {
+   "show": "proof",
+   "outStart": 1.5,
+   "outEnd": 3.5,
+   "shot": "job/pictures/proof.png",
+   "imgW": 880,
+   "imgH": 628,
+   "box": {
+    "x": 60,
+    "y": 300,
+    "w": 880,
+    "h": 628
+   },
+   "underline": {
+    "x": 64,
+    "y": 328,
+    "w": 614
+   },
+   "captionBox": {
+    "x": 60,
+    "y": 968,
+    "w": 880,
+    "h": 512
+   }
+  },
+  {
+   "show": "text",
+   "outStart": 7.0,
+   "outEnd": 9.0,
+   "layout": {
+    "small": [
+     "the downside is"
+    ],
+    "smallSize": 64,
+    "big": [
+     "ALMOST",
+     "NOTHING"
+    ],
+    "bigSize": 170,
+    "lineHeight": 1.0
+   }
+  }
+ ],
+ "parts": [],
+ "keys": [
+  "post-purchase",
+  "countless times",
+  "13 pan pack"
+ ]
+}

@@ -24,7 +24,7 @@ const BLEND = LAYOUT.cut.blendFrames;
 const BLEND_MAX_REMOVED = LAYOUT.cut.blendMaxRemoved;
 
 const blendInto = (a: Span | undefined, b: Span | undefined): number =>
-  a && b && b.srcStart - a.srcEnd <= BLEND_MAX_REMOVED ? BLEND : 0;
+  a && b && !b.hard && b.srcStart - a.srcEnd <= BLEND_MAX_REMOVED ? BLEND : 0;
 
 const FadeIn: React.FC<{ frames: number; children: React.ReactNode }> = ({ frames, children }) => {
   const frame = useCurrentFrame();
