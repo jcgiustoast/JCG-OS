@@ -1,0 +1,152 @@
+import json
+
+import pytest
+from PIL import Image
+
+from content.scripts.video.prep.edl import PrepError
+from content.scripts.video.prep.screens import (
+    caption_units,
+    fit_key,
+    fit_text_screen,
+    load_screens,
+    place_screens,
+    write_stub,
+)
+from tests.video.helpers import words_from
+
+
+def times_of(words):
+    return [(w.start, w.end) for w in words]
+
+
+def test_write_stub_never_overwrites(tmp_path):
+    assert write_stub(tmp_path) is True
+    assert json.loads((tmp_path / "screens.json").read_text()) == {"key": [], "screens": []}
+    (tmp_path / "screens.json").write_text('{"key": ["x"], "screens": []}')
+    assert write_stub(tmp_path) is False
+    assert json.loads((tmp_path / "screens.json").read_text())["key"] == ["x"]
+
+
+def test_key_phrase_is_one_big_unit():
+    w = words_from("big deal is huge")
+    units = caption_units(w, times_of(w), ["big deal"], lambda t: t, [])
+    assert [u["text"] for u in units] == ["big deal", "is", "huge"]
+    assert units[0]["key"] is True and units[0]["fontSize"] == 150
+    assert units[1]["key"] is False and units[1]["fontSize"] == 60
+    assert units[0]["outStart"] == 0.0 and units[0]["outEnd"] == units[1]["outStart"]
+
+
+def test_hyphenated_key_matches_spoken_either_way():
+    for spoken in ("a post-purchase b", "a post purchase b"):
+        w = words_from(spoken)
+        units = caption_units(w, times_of(w), ["post-purchase"], lambda t: t, [])
+        assert [u["text"] for u in units if u["key"]] == ["post-purchase"]
+
+
+def test_long_key_word_shrinks_but_fits():
+    assert 90 <= fit_key("countlesscountlesscountless") < 150
+
+
+def test_key_phrase_not_heard_stops():
+    w = words_from("one two three")
+    with pytest.raises(PrepError, match="countless"):
+        caption_units(w, times_of(w), ["countless times"], lambda t: t, [])
+
+
+def test_units_replace_each_other():
+    w = words_from("one two three")
+    units = caption_units(w, times_of(w), [], lambda t: t, [])
+    assert units[0]["outEnd"] == units[1]["outStart"]
+    assert units[1]["outEnd"] == units[2]["outStart"]
+
+
+def test_gap_over_bridge_ends_at_word_end():
+    w = words_from("one") + [type(words_from("x")[0])("two", 2.0, 2.3)]
+    units = caption_units(w, times_of(w), [], lambda t: t, [])
+    assert units[0]["outEnd"] == 0.3
+
+
+def test_fixes_and_cleaning_applied():
+    w = words_from("Hello, Whirl")
+    units = caption_units(w, times_of(w), [], lambda t: t.replace("Whirl", "world"), [])
+    assert [u["text"] for u in units] == ["hello", "world"]
+
+
+def test_no_units_on_text_screen():
+    w = words_from("a b c d e f")
+    units = caption_units(w, times_of(w), [], lambda t: t, [(0.6, 1.2)])
+    assert [u["text"] for u in units] == ["a", "b", "e", "f"]
+
+
+def test_text_screen_word_not_said_stops():
+    w = words_from("so the downside is almost nothing really")
+    screens = {"key": [], "screens": [
+        {"show": "text", "from": "the downside", "to": "almost nothing", "small": ["the downside is"], "big": "almost zero"}]}
+    with pytest.raises(PrepError, match="zero"):
+        place_screens(w, times_of(w), screens, 3.0)
+
+
+def test_text_screen_places_times():
+    w = words_from("so the downside is almost nothing really")
+    screens = {"key": [], "screens": [
+        {"show": "text", "from": "the downside", "to": "almost nothing", "small": ["the downside is"], "big": "almost nothing"}]}
+    out = place_screens(w, times_of(w), screens, 3.0)
+    assert out[0]["outStart"] == 0.3
+    assert out[0]["outEnd"] == pytest.approx(1.8)
+    assert out[0]["show"] == "text"
+
+
+def test_last_screen_ends_at_duration():
+    w = words_from("one two three")
+    screens = {"key": [], "screens": [{"show": "text", "from": "two", "to": "three", "small": [], "big": "three"}]}
+    assert place_screens(w, times_of(w), screens, 2.5)[0]["outEnd"] == 2.5
+
+
+def test_overlapping_screens_stop():
+    w = words_from("a b c d e f")
+    screens = {"key": [], "screens": [
+        {"show": "text", "from": "a", "to": "c", "small": [], "big": "b"},
+        {"show": "text", "from": "b", "to": "e", "small": [], "big": "d"}]}
+    with pytest.raises(PrepError, match="1.*2|overlap"):
+        place_screens(w, times_of(w), screens, 3.0)
+
+
+def _job(tmp_path, screen):
+    (tmp_path / "pictures").mkdir()
+    Image.new("RGB", (800, 400), "white").save(tmp_path / "pictures" / "proof.png")
+    (tmp_path / "screens.json").write_text(json.dumps({"key": [], "screens": [screen]}))
+    return tmp_path
+
+
+def test_proof_underline_outside_picture_stops(tmp_path):
+    job = _job(tmp_path, {"show": "proof", "from": "a", "to": "b", "picture": "proof.png",
+                          "underline": {"x": 500, "y": 100, "w": 400}})
+    with pytest.raises(PrepError, match="Screen 1"):
+        load_screens(job)
+
+
+def test_proof_ok_and_missing_picture(tmp_path):
+    good = {"show": "proof", "from": "a", "to": "b", "picture": "proof.png", "underline": {"x": 80, "y": 100, "w": 400}}
+    assert load_screens(_job(tmp_path, good))["screens"][0]["picture"] == "proof.png"
+    (tmp_path / "screens.json").write_text(json.dumps({"key": [], "screens": [{**good, "picture": "nope.png"}]}))
+    with pytest.raises(PrepError, match="Screen 1"):
+        load_screens(tmp_path)
+
+
+def test_text_screen_needs_big(tmp_path):
+    (tmp_path / "screens.json").write_text(json.dumps(
+        {"key": [], "screens": [{"show": "text", "from": "a", "to": "b", "small": [], "big": ""}]}))
+    with pytest.raises(PrepError, match="Screen 1"):
+        load_screens(tmp_path)
+
+
+def test_fit_text_screen_wraps_big_within_880_three_lines_max():
+    r = fit_text_screen(["the downside is"], "almost nothing at all really truly")
+    assert r["smallSize"] == 64 and r["lineHeight"] == 1.0
+    assert 1 <= len(r["big"]) <= 3 and r["small"] == ["the downside is"]
+    from PIL import ImageFont
+    from content.scripts.video.prep.title import FONT
+    f = ImageFont.truetype(str(FONT), r["bigSize"])
+    assert all(f.getlength(line) <= 880 for line in r["big"])
+    with pytest.raises(PrepError, match="shorten"):
+        fit_text_screen([], " ".join(["wordwordword"] * 30))
