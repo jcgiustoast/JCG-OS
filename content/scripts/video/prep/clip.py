@@ -182,6 +182,35 @@ def clip_spans(
     return spans_out, times
 
 
+def merge_fixes(words: list[Word], fixes: dict[str, str]) -> list[Word]:
+    """Apply fixes.json; a fix whose key is several words merges those words into one."""
+    multi = sorted(
+        ((k.split(), v) for k, v in fixes.items() if len([t for t in k.split() if _key(t)]) > 1),
+        key=lambda kv: -len(kv[0]),
+    )
+    out: list[Word] = []
+    i = 0
+    while i < len(words):
+        for key, value in multi:
+            n = len(key)
+            chunk = words[i : i + n]
+            if len(chunk) == n and all(_key(w.text) == _key(k) for w, k in zip(chunk, key)):
+                out.append(Word(value, chunk[0].start, chunk[-1].end))
+                i += n
+                break
+        else:
+            out.append(Word(apply_fixes(words[i].text, fixes), words[i].start, words[i].end))
+            i += 1
+    return out
+
+
+def _join(tokens: list[str]) -> str:
+    text = ""
+    for t in tokens:
+        text += t if text and t.startswith("-") else (" " + t if text else t)
+    return text
+
+
 def window_note(spec: ClipSpec) -> dict:
     """What prep writes to podcast.json, so plan can tell the cut still matches clip.json."""
     return {"window": [spec.window[0], spec.window[1]], "source": str(spec.source)}
@@ -217,7 +246,8 @@ def build_clip_edl(job: Path, words: list[Word], silences=None) -> dict:
     if silences is None:
         silences = detect_silences(job / "podcast.mp4")
     fixes = load_fixes(job)
-    fix = lambda t: apply_fixes(t, fixes)  # noqa: E731
+    words = merge_fixes(words, fixes)
+    fix = lambda t: t  # noqa: E731  (fixes are already applied)
     parts_idx = select_parts(words, spec, fix)
     spans, times = clip_spans(words, parts_idx, silences)
     order = [i for idx in parts_idx for i in idx if i in times]
@@ -236,7 +266,7 @@ def build_clip_edl(job: Path, words: list[Word], silences=None) -> dict:
         screens.append(base)
     text_spans = [(s["outStart"], s["outEnd"]) for s in screens if s["show"] == "text"]
     units = scr.caption_units(kept, ktimes, sc["key"], lambda t: t, text_spans)
-    parts = [" ".join(fix(words[i].text) for i in idx if i in times) for idx in parts_idx]
+    parts = [_join([words[i].text for i in idx if i in times]) for idx in parts_idx]
     v = CLIP["video"]
     c = CLIP["caption"]
     return {

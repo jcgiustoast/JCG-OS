@@ -256,3 +256,18 @@ def test_review_lists_parts_keys_and_screens(tmp_path):
     assert "text-only" in text and "almost nothing" in text.lower()
     assert "proof.png" in text and "red line" in text
     assert "um" not in text.split("Words kept")[1].split("Key words")[0].split()
+
+
+def test_two_word_fix_merges_words():
+    from content.scripts.video.prep.clip import merge_fixes
+    words = words_from("sell Hexclub app Sales now")
+    out = merge_fixes(words, {"Hexclub": "HexClad", "app sales": "upsells"})
+    assert [w.text for w in out] == ["sell", "HexClad", "upsells", "now"]
+    assert out[2].start == words[2].start and out[2].end == words[3].end
+
+
+def test_review_joins_dash_tokens(tmp_path):
+    job = _job(tmp_path)
+    edl = build_clip_edl(job, words_from(TEXT.replace("post purchase", "post -purchase")), [])
+    write_clip_review(edl, job / "review.md")
+    assert "post-purchase" in (job / "review.md").read_text(encoding="utf-8")
