@@ -32,17 +32,64 @@ RESTART_WORDS = 8  # a restart's second copy starts within this many words ...
 RESTART_SECONDS = 6.0  # ... and this many seconds of the first
 
 
+HDR_TRANSFERS = {"arib-std-b67", "smpte2084"}  # HLG, PQ: what phones write when HDR video is on
+HDR_STOP = ("this take was filmed in HDR — film with HDR off (Settings › Camera › Formats) "
+            "or I can't keep the colours right")
+UPRIGHT_STOP = "this take was filmed upright — the long video needs the phone held sideways"
+
+
+def _take_info(src: Path) -> dict:
+    """Picture size as shown (phone rotation applied) and the colour transfer of the video stream."""
+    out = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-print_format", "json", "-show_streams", str(src)],
+        check=True, capture_output=True, text=True,
+    ).stdout
+    v = json.loads(out)["streams"][0]
+    rot = 0.0
+    for sd in v.get("side_data_list", []):
+        if "rotation" in sd:
+            rot = float(sd["rotation"])
+    rot = float(v.get("tags", {}).get("rotate", rot))
+    w, h = int(v["width"]), int(v["height"])
+    if round(abs(rot)) % 180 == 90:
+        w, h = h, w
+    return {"width": w, "height": h, "transfer": v.get("color_transfer", "")}
+
+
+def can_tone_map() -> bool:
+    """True if this ffmpeg has the two filters that turn an HDR picture into a standard one."""
+    out = subprocess.run(["ffmpeg", "-hide_banner", "-filters"], check=True, capture_output=True, text=True).stdout
+    names = {line.split()[1] for line in out.splitlines() if len(line.split()) > 2}
+    return {"zscale", "tonemap"} <= names
+
+
+def _tone_map(transfer: str) -> str:
+    """HDR (HLG or PQ, bt2020) -> standard bt709, so the face doesn't come out grey."""
+    return (
+        f"zscale=tin={transfer}:pin=bt2020:min=bt2020nc:t=linear:npl=100,format=gbrpf32le,"
+        "zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,"
+    )
+
+
 def normalize_wide(src: Path, dst: Path) -> None:
-    """Rotate per phone metadata, fill + centre-crop to 2560x1440, 30 fps, H.264/AAC."""
+    """Rotate per phone metadata, fill + centre-crop to 2560x1440, 30 fps, H.264/AAC (HDR tone-mapped to bt709)."""
+    info = _take_info(src)
+    if info["height"] > info["width"]:
+        raise PrepError(UPRIGHT_STOP)
+    hdr = info["transfer"] in HDR_TRANSFERS
+    if hdr and not can_tone_map():
+        raise PrepError(HDR_STOP)
     vf = (
-        f"scale={TAKE_W}:{TAKE_H}:force_original_aspect_ratio=increase,"
+        (_tone_map(info["transfer"]) if hdr else "")
+        + f"scale={TAKE_W}:{TAKE_H}:force_original_aspect_ratio=increase,"
         f"crop={TAKE_W}:{TAKE_H},fps={FPS},format=yuv420p,setsar=1"
     )
+    tags = ["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709"] if hdr else []
     subprocess.run(
         [
             "ffmpeg", "-y", "-loglevel", "error", "-i", str(src),
             "-vf", vf,
-            "-c:v", "libx264", "-preset", "medium", "-crf", "18",
+            "-c:v", "libx264", "-preset", "medium", "-crf", "18", *tags,
             "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
             "-movflags", "+faststart",
             str(dst),

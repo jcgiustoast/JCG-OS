@@ -361,3 +361,67 @@ def test_review_lists_restarts_moments_shorts(tmp_path):
     assert "end-screen" in text and "clip.json" in text
     s = edl["shorts"][0]
     assert 30 <= s["srcEnd"] - s["srcStart"] <= 90
+
+
+# ---- fix wave: HDR and upright takes ----
+from content.scripts.video.prep import long as _long_mod
+
+
+def _clip(path, size="1920x1080", extra=()):
+    subprocess.run(
+        ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", f"testsrc2=size={size}:rate=30:duration=1",
+         "-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-shortest", "-pix_fmt", "yuv420p", *extra, str(path)],
+        check=True,
+    )
+    return path
+
+
+def _transfer(path):
+    out = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=color_transfer",
+         "-of", "default=nw=1:nk=1", str(path)],
+        check=True, capture_output=True, text=True,
+    ).stdout.strip()
+    return out
+
+
+HDR_TAGS = {
+    trc: ["-vf", f"setparams=color_trc={trc}:color_primaries=bt2020:colorspace=bt2020nc"]
+    for trc in ("arib-std-b67", "smpte2084")
+}
+
+
+@pytest.mark.parametrize("trc", sorted(HDR_TAGS))
+def test_hdr_take_is_tone_mapped_to_sdr(tmp_path, trc):
+    if not _long_mod.can_tone_map():
+        pytest.skip("this ffmpeg has no zscale/tonemap")
+    src = _clip(tmp_path / "hdr.mp4", extra=HDR_TAGS[trc])
+    assert _transfer(src) == trc
+    dst = tmp_path / "take.mp4"
+    normalize_wide(src, dst)
+    assert _transfer(dst) == "bt709"
+    p = probe(dst)
+    assert (p["width"], p["height"]) == (2560, 1440)
+
+
+def test_hdr_take_stops_without_tone_map_filters(tmp_path, monkeypatch):
+    monkeypatch.setattr(_long_mod, "can_tone_map", lambda: False)
+    src = _clip(tmp_path / "hdr.mp4", extra=HDR_TAGS["arib-std-b67"])
+    with pytest.raises(PrepError, match="filmed in HDR .* film with HDR off"):
+        normalize_wide(src, tmp_path / "take.mp4")
+
+
+def test_upright_take_stops(tmp_path):
+    src = _clip(tmp_path / "up.mp4", size="1080x1920")
+    with pytest.raises(PrepError, match="filmed upright .* phone held sideways"):
+        normalize_wide(src, tmp_path / "take.mp4")
+    assert not (tmp_path / "take.mp4").exists()
+
+
+def test_sideways_file_rotated_upright_stops(tmp_path):
+    flat = _clip(tmp_path / "flat.mp4")
+    rotated = tmp_path / "rot.mp4"
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-display_rotation", "90", "-i", str(flat),
+                    "-c", "copy", str(rotated)], check=True)
+    with pytest.raises(PrepError, match="filmed upright"):
+        normalize_wide(rotated, tmp_path / "take.mp4")
