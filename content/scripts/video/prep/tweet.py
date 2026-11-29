@@ -80,9 +80,15 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--text", required=True)
     p.add_argument("--key", required=True)
     p.add_argument("--out", default="tweet-1.png")
+    p.add_argument("--force", action="store_true", help="replace a picture that is already there")
     a = p.parse_args(argv)
+    out = a.job / "pictures" / a.out
+    if out.exists() and not a.force:
+        print(f"pictures/{a.out} is already there — pick another --out name, or add --force to replace it",
+              file=sys.stderr)
+        return 2
     try:
-        box = make_tweet_card(a.job / "pictures" / a.out, a.name, a.handle, a.text, a.key)
+        box = make_tweet_card(out, a.name, a.handle, a.text, a.key)
     except PrepError as e:
         print(e, file=sys.stderr)
         return 2

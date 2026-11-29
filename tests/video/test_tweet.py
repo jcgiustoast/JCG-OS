@@ -25,3 +25,15 @@ def test_tweet_key_line_not_in_text_stops(tmp_path):
 def test_tweet_key_matches_whole_words(tmp_path):
     with pytest.raises(PrepError):
         make_tweet_card(tmp_path / "t.png", "A", "@a", "the story sells", "tory sell")
+
+
+# ---- fix wave: never overwrite a picture without --force ----
+def test_tweet_cli_refuses_to_overwrite(tmp_path, capsys):
+    from content.scripts.video.prep.tweet import main
+    args = [str(tmp_path), "--name", "A", "--handle", "@a", "--text", "never again, ever", "--key", "never again"]
+    assert main(args) == 0
+    pic = tmp_path / "pictures" / "tweet-1.png"
+    before = pic.read_bytes()
+    assert main([*args[:-1], "ever"]) == 2
+    assert "tweet-1.png" in capsys.readouterr().err and pic.read_bytes() == before
+    assert main([*args, "--force"]) == 0
