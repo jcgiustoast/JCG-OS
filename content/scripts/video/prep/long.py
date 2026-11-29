@@ -48,7 +48,7 @@ def _text(words: list[Word]) -> str:
 
 def find_restarts(words: list[Word]) -> list[dict]:
     """Places where Juan said something twice. Proposes cutting the first copy (keep the last version)."""
-    idx = [i for i, w in enumerate(words) if _key(w.text)]
+    idx = [i for i, w in enumerate(words) if _key(w.text) and _key(w.text) not in FILLERS]
     keys = [_key(words[i].text) for i in idx]
     found: list[dict] = []
     p = 0
@@ -129,9 +129,11 @@ def long_spans(words: list[Word], restarts: list[dict], silences: list[tuple[flo
     return assign_zoom(spans, words)
 
 
-def _split_point(span: dict, words: list[Word], want_out: float, min_out: float) -> float | None:
-    """Source time of the word gap inside the span whose out time is nearest `want_out` (and >= min_out)."""
-    best = None
+def _split_point(span: dict, words: list[Word], last: float) -> float | None:
+    """Source time of the word gap to split at. Prefer the gap nearest splitAt after the last change
+    that keeps the hold within maxHold (and at least minHold); else the latest gap inside maxHold;
+    else the gap nearest splitAt (overrun accepted); None if the span has no word gap."""
+    gaps = []
     for a, b in zip(words, words[1:]):
         s = round((a.end + b.start) / 2, 3)
         if not (span["srcStart"] + EPS < s < span["srcEnd"] - EPS):
@@ -139,17 +141,23 @@ def _split_point(span: dict, words: list[Word], want_out: float, min_out: float)
         if a.end > span["srcEnd"] or b.start < span["srcStart"]:
             continue
         out = span["outStart"] + (s - span["srcStart"])
-        if out < min_out - EPS:
-            continue
-        if best is None or abs(out - want_out) < abs(best[1] - want_out):
-            best = (s, out)
-    return best[0] if best else None
+        if out > last + EPS:
+            gaps.append((s, out - last))
+    if not gaps:
+        return None
+    good = [g for g in gaps if ZOOM["minHold"] - EPS <= g[1] <= ZOOM["maxHold"] + EPS]
+    if good:
+        return min(good, key=lambda g: abs(g[1] - ZOOM["splitAt"]))[0]
+    inside = [g for g in gaps if g[1] <= ZOOM["maxHold"] + EPS]
+    if inside:
+        return max(inside, key=lambda g: g[1])[0]
+    return min(gaps, key=lambda g: abs(g[1] - ZOOM["splitAt"]))[0]
 
 
 def assign_zoom(spans: list[dict], words: list[Word]) -> list[dict]:
     """Jump-cut zoom: alternate 1.0 / 1.15 at span boundaries, never sooner than minHold after the last
     change; a stretch over maxHold with no boundary is split at the word gap nearest splitAt."""
-    zin, lo_hold, hi_hold, at = ZOOM["in"], ZOOM["minHold"], ZOOM["maxHold"], ZOOM["splitAt"]
+    zin, lo_hold, hi_hold = ZOOM["in"], ZOOM["minHold"], ZOOM["maxHold"]
     out: list[dict] = []
     zoom, last = 1.0, 0.0
     for n, sp in enumerate(spans):
@@ -165,7 +173,7 @@ def assign_zoom(spans: list[dict], words: list[Word]) -> list[dict]:
             end_out = cur["outStart"] + cur["srcEnd"] - cur["srcStart"]
             if end_out - last <= hi_hold + EPS:
                 break
-            s = _split_point(cur, words, last + at, last + lo_hold)
+            s = _split_point(cur, words, last)
             if s is None:
                 break
             cut_out = cur["outStart"] + (s - cur["srcStart"])

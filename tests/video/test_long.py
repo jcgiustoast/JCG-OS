@@ -109,3 +109,22 @@ def test_normalize_wide_is_2560x1440(tmp_path):
     p = probe(dst)
     assert (p["width"], p["height"]) == (2560, 1440)
     assert round(p["fps"]) == 30
+
+
+def test_split_never_leaves_hold_over_four_seconds():
+    w = [Word("a", 0.0, 1.4), Word("b", 1.6, 4.7), Word("c", 4.9, 8.0)]
+    z = assign_zoom([_span(0, 8, 0)], w)
+    bounds = [s["outStart"] for s in z] + [8.0]
+    assert all(b - a <= 4.0 + 1e-6 for a, b in zip(bounds, bounds[1:]))
+
+
+def test_split_with_only_a_late_gap_accepts_overrun():
+    w = [Word("a", 0.0, 4.7), Word("b", 4.9, 9.0)]
+    z = assign_zoom([_span(0, 9, 0)], w)
+    assert len(z) == 2
+
+
+def test_stutter_across_a_filler_is_a_restart():
+    r = find_restarts(words_from("so the um the plan"))
+    assert len(r) == 1
+    assert r[0]["words"] == "the um"
