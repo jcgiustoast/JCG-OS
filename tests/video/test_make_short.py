@@ -530,3 +530,122 @@ def test_sheet_labels_plain_words_no_file_names():
     assert make_short._sheet_label(card) == (
         "00:15 — lesson card — small: “the rule”, big: “sell the problem before the offer”")
     assert ".png" not in make_short._sheet_label(proof) + make_short._sheet_label(tweet)
+
+
+# ---- long video: stale take, missing pictures, plain errors ----
+def test_long_prep_drops_edl_before_anything_else(tmp_path, monkeypatch):
+    job = _ljob(tmp_path)
+    (job / "edl.json").write_text("{}")
+    (job / "review.md").write_text("r")
+
+    def boom(src, dst):
+        raise RuntimeError("normalise crashed")
+
+    monkeypatch.setattr(make_short, "normalize_wide", boom)
+    with pytest.raises(RuntimeError):
+        make_short.prep_long(job)
+    assert not (job / "edl.json").exists() and not (job / "review.md").exists()
+
+
+def test_long_render_refuses_new_take(tmp_path, monkeypatch, capsys):
+    job = _ljob(tmp_path)
+    _fake_long_prep(monkeypatch)
+    make_short.prep_long(job)
+    monkeypatch.setattr(make_short, "build_long_edl", lambda j, w, s=None: {"format": "long"})
+    monkeypatch.setattr(make_short, "write_long_review", lambda e, p: Path(p).write_text("r"))
+    make_short.plan_long(job)
+    monkeypatch.setattr(make_short, "PUBLIC_JOB", tmp_path / "public_job")
+    monkeypatch.setattr(make_short.subprocess, "run", _stop)
+    _newer(job / "take.mp4")
+    assert make_short.main(["long", str(job), "--step", "render"]) == 2
+    assert "--step plan" in capsys.readouterr().err
+
+
+def _long_edl_job(tmp_path, moments=(), pieces=({"from": 0, "to": 29},)):
+    job = tmp_path / "ljob"
+    (job / "pictures").mkdir(parents=True)
+    (job / "take.mp4").write_bytes(b"take")
+    edl = {"format": "long", "fps": 30, "width": 1920, "height": 1080, "video": "job/take.mp4",
+           "duration": len(pieces) * 1.0,
+           "spans": [{"srcStart": 0, "srcEnd": len(pieces), "outStart": 0, "zoom": 1.0, "hard": False}],
+           "moments": list(moments), "pieces": list(pieces)}
+    (job / "edl.json").write_text(json.dumps(edl))
+    return job
+
+
+@pytest.mark.parametrize("step", ["sheet", "render"])
+def test_long_missing_picture_stops_in_plain_words(tmp_path, monkeypatch, capsys, step):
+    proof = {"show": "proof", "outStart": 65.2, "outEnd": 70, "said": "liquid death",
+             "shot": "job/pictures/liquid-death.png", "logo": "job/pictures/logo.png"}
+    job = _long_edl_job(tmp_path, [proof])
+    (job / "pictures" / "logo.png").write_bytes(b"x")
+    _newer(job / "edl.json", 60)
+    monkeypatch.setattr(make_short, "PUBLIC_JOB", tmp_path / "public_job")
+    monkeypatch.setattr(make_short.subprocess, "run", _stop)
+    assert make_short.main(["long", str(job), "--step", step]) == 2
+    err = capsys.readouterr().err
+    assert "the picture for the brand page at 01:05 is missing — put it back or run plan again" in err
+    (job / "pictures" / "liquid-death.png").write_bytes(b"x")
+    (job / "pictures" / "logo.png").unlink()
+    _newer(job / "edl.json", 60)
+    assert make_short.main(["long", str(job), "--step", step]) == 2
+    assert "the logo for the brand page at 01:05 is missing" in capsys.readouterr().err
+
+
+def _fake_remotion(fail_on):
+    def run(cmd, **kw):
+        if "bundle" in cmd:
+            if "bundle" in fail_on:
+                raise subprocess.CalledProcessError(1, cmd)
+            return subprocess.CompletedProcess(cmd, 0)
+        frames = next((c for c in cmd if c.startswith("--frames=")), None)
+        if frames in fail_on:
+            raise subprocess.CalledProcessError(1, cmd)
+        if "still" in cmd and "still" in fail_on:
+            raise subprocess.CalledProcessError(1, cmd)
+        Path(cmd[5]).write_bytes(b"mp4")
+        return subprocess.CompletedProcess(cmd, 0)
+    return run
+
+
+def test_long_render_failure_mid_piece_is_plain(tmp_path, monkeypatch, capsys):
+    pieces = [{"from": 0, "to": 29}, {"from": 30, "to": 59}, {"from": 60, "to": 89}]
+    job = _long_edl_job(tmp_path, pieces=pieces)
+    monkeypatch.setattr(make_short, "PUBLIC_JOB", tmp_path / "public_job")
+    monkeypatch.setattr(make_short.subprocess, "run", _fake_remotion({"--frames=30-59"}))
+    assert make_short.main(["long", str(job), "--step", "render"]) == 3
+    err = capsys.readouterr().err
+    assert "the render stopped on chunk 2 of 3 — finished chunks are kept; run render again to continue" in err
+    assert "Traceback" not in err
+    assert (job / "out" / "pieces" / "001.mp4").exists()
+
+
+def test_long_bundle_failure_is_plain(tmp_path, monkeypatch, capsys):
+    job = _long_edl_job(tmp_path)
+    monkeypatch.setattr(make_short, "PUBLIC_JOB", tmp_path / "public_job")
+    monkeypatch.setattr(make_short.subprocess, "run", _fake_remotion({"bundle"}))
+    assert make_short.main(["long", str(job), "--step", "render"]) == 3
+    assert "couldn't prepare the video project" in capsys.readouterr().err
+
+
+def test_long_sheet_still_failure_is_plain(tmp_path, monkeypatch, capsys):
+    pill = {"show": "number", "outStart": 14, "outEnd": 16, "said": "forty percent", "text": "40%"}
+    job = _long_edl_job(tmp_path, [pill])
+    monkeypatch.setattr(make_short, "PUBLIC_JOB", tmp_path / "public_job")
+    monkeypatch.setattr(make_short.subprocess, "run", _fake_remotion({"still"}))
+    assert make_short.main(["long", str(job), "--step", "sheet"]) == 3
+    assert "couldn't draw the still for the number pill at 00:14" in capsys.readouterr().err
+
+
+def test_long_sound_failure_is_plain(tmp_path, monkeypatch, capsys):
+    job = _long_edl_job(tmp_path)
+    monkeypatch.setattr(make_short, "PUBLIC_JOB", tmp_path / "public_job")
+    monkeypatch.setattr(make_short.subprocess, "run", _fake_remotion(set()))
+
+    def bad_audio(*a, **k):
+        raise subprocess.CalledProcessError(1, ["ffmpeg"])
+
+    monkeypatch.setattr(make_short.long_render, "build_audio", bad_audio)
+    assert make_short.main(["long", str(job), "--step", "render"]) == 3
+    err = capsys.readouterr().err
+    assert "finished chunks are kept; run render again" in err and "Traceback" not in err

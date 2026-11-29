@@ -91,6 +91,10 @@ class RenderError(Exception):
     """The finished file doesn't meet the output spec."""
 
 
+class StepFailed(RenderError):
+    """A tool (Remotion, ffmpeg) stopped part-way; the message says what to do next."""
+
+
 def find_recording(job: Path) -> Path:
     raw = job / "raw"
     videos = sorted(p for p in raw.iterdir() if p.suffix.lower() in VIDEO_EXTS) if raw.is_dir() else []
@@ -193,6 +197,9 @@ def prep_long(job: Path, whisper_model: str = "small") -> None:
     from content.scripts.video.prep.transcribe import transcribe  # loads whisper; keep lazy
 
     job = Path(job)
+    # Drop the old edit list first: it was timed against the old take, even if this prep fails half-way.
+    for old in ("edl.json", "review.md"):
+        (job / old).unlink(missing_ok=True)
     recording = find_recording(job)
     take = job / "take.mp4"
     print(f"normalising {recording.name} -> take.mp4 (2560x1440)", flush=True)
@@ -201,8 +208,6 @@ def prep_long(job: Path, whisper_model: str = "small") -> None:
     words = transcribe(take, model=whisper_model)
     save_words(words, job / "words.json")
     write_suggestions(job, words)
-    for old in ("edl.json", "review.md"):
-        (job / old).unlink(missing_ok=True)
     if write_moments_stub(job):
         print("moments.json ready", flush=True)
     else:
@@ -224,7 +229,7 @@ def plan_long(job: Path) -> Path:
 
 PLAN_INPUTS = ("words.json", "pictures.json", "fixes.json", "headline.txt", "shots/redact.json")
 CLIP_INPUTS = ("words.json", "clip.json", "screens.json", "fixes.json")
-LONG_INPUTS = ("words.json", "moments.json", "fixes.json")
+LONG_INPUTS = ("words.json", "moments.json", "fixes.json", "take.mp4")
 
 
 def _with_pictures(job: Path, inputs: tuple[str, ...]) -> tuple[str, ...]:
@@ -442,7 +447,28 @@ def _load_long_edl(job: Path) -> dict:
     if edl.get("format") != "long":
         raise PrepError(f"this job's edit list is a {edl.get('format', 'ranking')} short, not long.")
     _require_fresh_edl(job, _long_inputs(job))
+    _require_pictures(job, edl)
     return edl
+
+
+SHOW_NAMES = {"proof": "brand page", "tweet": "tweet", "number": "number pill", "card": "lesson card"}
+
+
+def _mmss(t: float) -> str:
+    t = max(0, int(t))
+    return f"{t // 60:02d}:{t % 60:02d}"
+
+
+def _what(m: dict) -> str:
+    return f"the {SHOW_NAMES.get(m['show'], m['show'])} at {_mmss(m['outStart'])}"
+
+
+def _require_pictures(job: Path, edl: dict) -> None:
+    """Every picture and logo the edit list shows must still be in pictures/."""
+    for m in edl.get("moments", []):
+        for field, thing in (("shot", "picture"), ("logo", "logo")):
+            if m.get(field) and not (job / "pictures" / Path(m[field]).name).is_file():
+                raise PrepError(f"the {thing} for {_what(m)} is missing — put it back or run plan again")
 
 
 def _bundle_long(job: Path) -> Path:
@@ -454,16 +480,19 @@ def _bundle_long(job: Path) -> Path:
         shutil.rmtree(bundle)
     bundle.parent.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
-    subprocess.run([_npx(), "remotion", "bundle", "src/index.ts", "--out-dir", str(bundle)],
-                   cwd=VIDEO_DIR, check=True)
+    try:
+        subprocess.run([_npx(), "remotion", "bundle", "src/index.ts", "--out-dir", str(bundle)],
+                       cwd=VIDEO_DIR, check=True)
+    except (subprocess.CalledProcessError, OSError) as e:
+        raise StepFailed("couldn't prepare the video project for Remotion (the bundle step stopped) — "
+                         "run the step again; if it stops again, the messages above say why") from e
     print(f"remotion bundle took {time.monotonic() - started:.1f} s", flush=True)
     return bundle
 
 
 def _sheet_label(m: dict) -> str:
     """'mm:ss — what it is — what it says', in plain words (no file names) for Juan's approval."""
-    t = max(0, int(m["outStart"]))
-    mmss = f"{t // 60:02d}:{t % 60:02d}"
+    mmss = _mmss(m["outStart"])
     if m["show"] == "number":
         what = f"number pill — {m['text']}"
     elif m["show"] == "card":
@@ -499,11 +528,15 @@ def sheet_long(job: Path, bundle: Path | None = None) -> list[Path]:
     stills, labels = [], []
     for n, m in enumerate(moments, start=1):
         still = sheet_dir / f"moment-{n:02d}.png"
-        subprocess.run(
-            [_npx(), "remotion", "still", str(bundle), long_render.COMPOSITION, str(still),
-             f"--props={job / 'edl.json'}", f"--frame={_mid_frame(m, edl['fps'])}"],
-            cwd=VIDEO_DIR, check=True,
-        )
+        try:
+            subprocess.run(
+                [_npx(), "remotion", "still", str(bundle), long_render.COMPOSITION, str(still),
+                 f"--props={job / 'edl.json'}", f"--frame={_mid_frame(m, edl['fps'])}"],
+                cwd=VIDEO_DIR, check=True,
+            )
+        except (subprocess.CalledProcessError, OSError) as e:
+            raise StepFailed(f"couldn't draw the still for {_what(m)} — run sheet again; "
+                             "if it stops again, the messages above say why") from e
         stills.append(still)
         labels.append(_sheet_label(m))
     pages = contact_sheet(stills, labels, sheet_dir)
@@ -529,19 +562,35 @@ def render_long(job: Path, bundle: Path | None = None) -> Path:
         raise PrepError(f"There is no take.mp4 in {job}. Run --step prep first.")
     started = time.monotonic()
     bundle = bundle or _bundle_long(job)
-    pieces = long_render.render_pieces(job, edl, bundle, run=_timed(subprocess.run))
+    count = len(edl["pieces"])
+    starts = {f"--frames={p['from']}-{p['to']}": n for n, p in enumerate(edl["pieces"], start=1)}
+    current = {"n": None}
+
+    def run_piece(cmd, **kw):
+        current["n"] = next((starts[c] for c in cmd if c in starts), None)
+        return subprocess.run(cmd, **kw)
+
+    try:
+        pieces = long_render.render_pieces(job, edl, bundle, run=_timed(run_piece))
+    except (subprocess.CalledProcessError, OSError, RuntimeError) as e:
+        where = f"on chunk {current['n']} of {count}" if current["n"] else "before the first chunk"
+        raise StepFailed(f"the render stopped {where} — finished chunks are kept; "
+                         "run render again to continue") from e
     out_dir = job / "out"
     audio = out_dir / "audio.wav"
-    print("building the sound from take.mp4", flush=True)
-    long_render.build_audio(job / "take.mp4", edl["spans"], edl["fps"], audio, edl["duration"])
-    joined = out_dir / "joined.mp4"
-    long_render.join(pieces, audio, joined)
-    audio.unlink(missing_ok=True)
     final = out_dir / f"{job.name}.mp4"
-    _loudnorm(joined, final)
-    print(f"long video render took {time.monotonic() - started:.1f} s", flush=True)
-
-    info = check_output(final)
+    try:
+        print("building the sound from take.mp4", flush=True)
+        long_render.build_audio(job / "take.mp4", edl["spans"], edl["fps"], audio, edl["duration"])
+        joined = out_dir / "joined.mp4"
+        long_render.join(pieces, audio, joined)
+        audio.unlink(missing_ok=True)
+        _loudnorm(joined, final)
+        print(f"long video render took {time.monotonic() - started:.1f} s", flush=True)
+        info = check_output(final)
+    except (subprocess.CalledProcessError, OSError) as e:
+        raise StepFailed("all chunks are rendered, but adding the sound and joining them stopped — "
+                         "finished chunks are kept; run render again to continue") from e
     problems = []
     want_w, want_h, want_fps = edl["width"], edl["height"], edl["fps"]
     if (info["width"], info["height"]) != (want_w, want_h):
@@ -610,6 +659,9 @@ def main(argv: list[str] | None = None) -> int:
     except PrepError as e:
         print(f"stopped: {e}", file=sys.stderr)
         return 2
+    except StepFailed as e:
+        print(f"stopped: {e}", file=sys.stderr)
+        return 3
     except RenderError as e:
         print(f"render check failed: {e}", file=sys.stderr)
         return 3
