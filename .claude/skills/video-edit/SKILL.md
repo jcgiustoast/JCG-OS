@@ -79,7 +79,7 @@ A moment of a long 16:9 conversation in, finished vertical video out. Juan films
 
 ## Steps
 
-1. **Job folder** `content/video/<YYYY-MM-DD>-<slug>/` with a hand-written `clip.json`: `{"source": "<full path>", "window": [start_s, end_s], "parts": [{"from": "first words", "to": "last words"}], "drop": ["words to cut inside a part"]}`. Window = a stretch a little wider than the moment. Parts play in the order listed (the claim can move to the front); joins between parts are hard cuts. "um", "uh" and pauses are cut by themselves.
+1. **Job folder** `content/video/<YYYY-MM-DD>-<slug>/` with a hand-written `clip.json`: `{"source": "<full path>", "window": [start_s, end_s], "parts": [{"from": "first words", "to": "last words"}], "drop": ["words to cut inside a part"]}`. A plain drop phrase cuts every copy in a part; `{"words": "…", "at": <source second>}` cuts only the copy said at that second (used for restarts). Window = a stretch a little wider than the moment. Parts play in the order listed (the claim can move to the front); joins between parts are hard cuts. "um", "uh" and pauses are cut by themselves.
 2. **Prep:** `python content/scripts/video/make_short.py clip <job> --step prep` → cuts the window wide, transcribes, writes a `screens.json` stub (never overwrites). Change the window → run prep again (plan stops otherwise).
 3. Read `words.json`, fix the parts; whisper slips go in `fixes.json` (two-word keys work, e.g. `{"app sales": "upsells"}`).
 4. **Proof picture** if the moment needs one, in `pictures/`. A plain mock: `python -m content.scripts.video.prep.proof <job> --title "…" --line "…" --line "…" --button "…" --underline 0` prints the red-line box to paste. No brand, no logo, no numbers Juan didn't say.
