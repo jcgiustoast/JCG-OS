@@ -10,6 +10,7 @@ from .clip import _runs
 from .cuts import keep_spans, total
 from .edl import LAYOUT
 from .pictures import _key
+from .long_moments import find_numbers
 from .words import Word
 
 LONG = LAYOUT["long"]
@@ -189,6 +190,6 @@ def assign_zoom(spans: list[dict], words: list[Word]) -> list[dict]:
 
 
 def write_suggestions(job: Path, words: list[Word]) -> None:
-    """suggestions.json: restarts to approve (numbers are filled by a later step)."""
-    data = {"restarts": find_restarts(words), "numbers": []}
+    """suggestions.json: restarts to approve and the numbers Juan said (to check pills against)."""
+    data = {"restarts": find_restarts(words), "numbers": find_numbers(words)}
     (Path(job) / "suggestions.json").write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")

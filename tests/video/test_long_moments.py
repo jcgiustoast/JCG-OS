@@ -1,0 +1,63 @@
+import pytest
+
+from content.scripts.video.prep.edl import PrepError
+from content.scripts.video.prep.long_moments import check_pill, fit_card, pill_value, spoken_number
+
+from .helpers import words_from
+
+
+@pytest.mark.parametrize(
+    "tokens,want",
+    [
+        (["40%"], "40"),
+        (["$4.2"], "4.2"),
+        (["1,200"], "1200"),
+        (["4k"], "4000"),
+        (["forty", "percent"], "40"),
+        (["two", "hundred", "thousand"], "200000"),
+        (["one", "point", "two", "million"], "1200000"),
+        (["1.2", "million"], "1200000"),
+        (["twenty-five"], "25"),
+        (["fourteen", "percent"], "14"),
+        (["the"], None),
+        (["and", "forty"], None),
+    ],
+)
+def test_spoken_number_words_and_digits(tokens, want):
+    assert spoken_number(tokens) == want
+
+
+def test_pill_value():
+    assert pill_value("$1.2M") == "1200000"
+    assert pill_value("40%") == "40"
+
+
+def test_pill_must_match_spoken_number():
+    kept = words_from("so about fourteen percent of them leave")
+    with pytest.raises(PrepError) as e:
+        check_pill(kept, 0, "40%")
+    assert "40%" in str(e.value) and "fourteen percent" in str(e.value)
+
+
+def test_pill_matches_digits_from_whisper():
+    check_pill(words_from("so about 40% of them leave"), 0, "40%")
+
+
+def test_pill_no_number_stops():
+    with pytest.raises(PrepError):
+        check_pill(words_from("so about nothing at all"), 0, "40%")
+
+
+def test_fit_card_wraps_within_1500():
+    c = fit_card("the rule", "sell the problem before the offer")
+    assert c["small"] == "the rule" and c["smallSize"] == 56
+    assert 1 <= len(c["big"]) <= 3 and c["bigSize"] in (150, 130, 110, 96)
+    from PIL import ImageFont
+    from content.scripts.video.prep.title import FONT
+    f = ImageFont.truetype(str(FONT), c["bigSize"])
+    assert all(f.getlength(l) <= 1500 for l in c["big"])
+
+
+def test_fit_card_too_long_stops():
+    with pytest.raises(PrepError, match="doesn't fit"):
+        fit_card("", " ".join(["sell the problem before the offer"] * 5))

@@ -128,3 +128,11 @@ def test_stutter_across_a_filler_is_a_restart():
     r = find_restarts(words_from("so the um the plan"))
     assert len(r) == 1
     assert r[0]["words"] == "the um"
+
+
+def test_write_suggestions_lists_numbers(tmp_path):
+    import json
+    write_suggestions(tmp_path, words_from("about forty percent of them paid 4k for 1.2 million"))
+    d = json.loads((tmp_path / "suggestions.json").read_text(encoding="utf-8"))
+    assert [n["value"] for n in d["numbers"]] == ["40", "4000", "1200000"]
+    assert d["numbers"][0] == {"at": 0.3, "said": "forty percent", "value": "40"}
