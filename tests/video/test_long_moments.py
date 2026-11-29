@@ -87,3 +87,29 @@ def test_pill_skips_lone_one():
 def test_find_numbers_skips_lone_one():
     from content.scripts.video.prep.long_moments import find_numbers
     assert [n["value"] for n in find_numbers(words_from("no one paid twenty five"))] == ["25"]
+
+
+# ---- fix wave: the pill's unit must be the one Juan said ----
+@pytest.mark.parametrize("said, pill", [
+    ("we grew forty dollars there", "40%"),
+    ("we grew forty times there", "40%"),
+    ("we grew forty percent there", "$40"),
+    ("we grew 40% there", "$40"),
+])
+def test_pill_unit_must_be_said(said, pill):
+    with pytest.raises(PrepError) as e:
+        check_pill(words_from(said), 2, pill)
+    msg = str(e.value)
+    assert pill in msg and ("forty" in msg or "40%" in msg)
+
+
+@pytest.mark.parametrize("said, pill", [
+    ("we grew forty percent there", "40%"),
+    ("we grew 40% there", "40%"),
+    ("we grew forty dollars there", "$40"),
+    ("we grew $40 there", "$40"),
+    ("we grew forty million dollars there", "$40M"),
+    ("we grew forty thousand customers", "40K"),
+])
+def test_pill_unit_said_passes(said, pill):
+    check_pill(words_from(said), 2, pill)

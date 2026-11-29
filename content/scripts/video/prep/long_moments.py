@@ -153,6 +153,18 @@ def pill_value(text: str) -> str:
     return v
 
 
+_DOLLARS = {"dollar", "dollars"}
+
+
+def _check_unit(text: str, toks: list[str], said: str) -> None:
+    """A "%" pill needs "percent"/"%" said there; a "$" pill needs "dollars"/"$" (toks = the number + one word)."""
+    clean = [_clean(t) for t in toks]
+    if "%" in text and not any("%" in t or t == "percent" for t in clean):
+        raise PrepError(f"the pill says “{text}” but Juan said “{said}” — no percent there")
+    if "$" in text and not any("$" in t or t in _DOLLARS for t in clean):
+        raise PrepError(f"the pill says “{text}” but Juan said “{said}” — no dollars there")
+
+
 def check_pill(kept: list[Word], at_idx: int, text: str) -> None:
     """The first number in the 6 words from at_idx must be the one on the pill."""
     want = pill_value(text)
@@ -164,9 +176,10 @@ def check_pill(kept: list[Word], at_idx: int, text: str) -> None:
         value, used = hit
         if _lone_one(window[i:], used) and want != "1":
             continue
+        said = " ".join(window[i : i + used])
         if value != want:
-            said = " ".join(window[i : i + used])
             raise PrepError(f"the pill says “{text}” but Juan said “{said}”")
+        _check_unit(text, window[i : i + used + 1], said)
         return
     raise PrepError(f"the pill says “{text}” but Juan said no number there (“{' '.join(window)}”)")
 
