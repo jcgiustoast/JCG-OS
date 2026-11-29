@@ -20,6 +20,7 @@ CLIP = LAYOUT["clip"]
 KEY = CLIP["key"]
 TEXT = CLIP["text"]
 FILE = "screens.json"
+SMALL_FONT = FONT.parent / "archivo-medium.ttf"
 
 
 def write_stub(job: Path) -> bool:
@@ -68,7 +69,7 @@ def load_screens(job: Path) -> dict:
             if not isinstance(u, dict) or not all(_num(u.get(k)) for k in ("x", "y", "w")):
                 raise PrepError(f"Screen {n}: the underline needs numbers x, y and w.")
             w, h = image_size(pic)
-            if u["x"] < 0 or u["y"] < 0 or u["w"] <= 0 or u["x"] + u["w"] > w or u["y"] > h:
+            if u["x"] < 0 or u["y"] < 0 or u["w"] <= 0 or u["x"] + u["w"] > w or u["y"] >= h:
                 raise PrepError(f"Screen {n}: the underline sits outside the {w}x{h} picture.")
         else:
             raise PrepError(f"Screen {n}: “show” must be “text” or “proof”, not {show!r}.")
@@ -100,17 +101,23 @@ def _find(stream: list[tuple[str, int]], phrase: str, after: int = 0) -> tuple[i
     return None
 
 
-def place_screens(kept: list[Word], times: list[tuple[float, float]], screens: dict, duration: float) -> list[dict]:
-    stream = _stream(kept)
+def place_screens(
+    kept: list[Word], times: list[tuple[float, float]], screens: dict, duration: float, fixes_fn=lambda t: t
+) -> list[dict]:
+    stream = _stream(kept, fixes_fn)
     placed: list[dict] = []
+    after = 0
     for n, s in enumerate(screens["screens"], start=1):
-        a = _find(stream, s["from"])
+        a = _find(stream, s["from"], after)
+        if a is None and after > 0 and _find(stream, s["from"]) is not None:
+            raise PrepError(f"Screens {n - 1} and {n} overlap or are out of order — screens must follow the order Juan speaks.")
         if a is None:
             raise PrepError(f"Screen {n}: I didn't hear “{s['from']}”")
         b = _find(stream, s["to"], a[0])
         if b is None:
             raise PrepError(f"Screen {n}: I didn't hear “{s['to']}” after “{s['from']}”")
         last = b[1]
+        after = last + 1
         out_start = times[a[0]][0]
         out_end = times[last + 1][0] if last + 1 < len(kept) else duration
         if placed and out_start < placed[-1]["outEnd"] - 1e-6:
@@ -136,7 +143,7 @@ def fit_key(text: str) -> int:
         font = ImageFont.truetype(str(FONT), size)
         if font.getlength(text) * KEY["slack"] <= limit:
             return size
-    return min(KEY["sizes"])
+    raise PrepError(f"the key words “{text}” are too long to show big — shorten them")
 
 
 def _wrap(words: list[str], font: ImageFont.FreeTypeFont) -> list[str] | None:
@@ -159,6 +166,10 @@ def _wrap(words: list[str], font: ImageFont.FreeTypeFont) -> list[str] | None:
 
 
 def fit_text_screen(small: list[str], big: str) -> dict:
+    small_font = ImageFont.truetype(str(SMALL_FONT), TEXT["smallSize"])
+    for line in small:
+        if small_font.getlength(line) * KEY["slack"] > KEY["maxWidth"]:
+            raise PrepError(f"the small line “{line}” doesn't fit — shorten it")
     words = big.split()
     for size in TEXT["bigSizes"]:
         lines = _wrap(words, ImageFont.truetype(str(FONT), size)) if words else None

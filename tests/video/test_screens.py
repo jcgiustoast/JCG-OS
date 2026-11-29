@@ -44,7 +44,7 @@ def test_hyphenated_key_matches_spoken_either_way():
 
 
 def test_long_key_word_shrinks_but_fits():
-    assert 90 <= fit_key("countlesscountlesscountless") < 150
+    assert 90 <= fit_key("countlesscountless") < 150
 
 
 def test_key_phrase_not_heard_stops():
@@ -150,3 +150,40 @@ def test_fit_text_screen_wraps_big_within_880_three_lines_max():
     assert all(f.getlength(line) <= 880 for line in r["big"])
     with pytest.raises(PrepError, match="shorten"):
         fit_text_screen([], " ".join(["wordwordword"] * 30))
+
+
+def test_key_too_long_even_at_floor_stops():
+    with pytest.raises(PrepError, match="too long"):
+        fit_key("countless " * 12)
+    w = words_from("a " + "countless " * 12)
+    with pytest.raises(PrepError, match="too long"):
+        caption_units(w, times_of(w), ["countless " * 12], lambda t: t, [])
+
+
+def test_small_line_too_long_stops():
+    with pytest.raises(PrepError, match="the downside"):
+        fit_text_screen(["the downside " * 12], "nothing")
+
+
+def test_underline_y_at_picture_height_stops(tmp_path):
+    job = _job(tmp_path, {"show": "proof", "from": "a", "to": "b", "picture": "proof.png",
+                          "underline": {"x": 80, "y": 400, "w": 100}})
+    with pytest.raises(PrepError, match="Screen 1"):
+        load_screens(job)
+
+
+def test_screens_searched_in_order():
+    w = words_from("go go stop go")
+    screens = {"key": [], "screens": [
+        {"show": "text", "from": "go", "to": "go", "small": [], "big": "go"},
+        {"show": "text", "from": "go", "to": "stop", "small": [], "big": "stop"}]}
+    out = place_screens(w, times_of(w), screens, 3.0)
+    assert out[1]["outStart"] == pytest.approx(0.3)
+
+
+def test_place_screens_uses_fixes_for_spoken_words():
+    w = words_from("so Whirl is big")
+    screens = {"key": [], "screens": [{"show": "text", "from": "so", "to": "big", "small": [], "big": "world is big"}]}
+    with pytest.raises(PrepError, match="world"):
+        place_screens(w, times_of(w), screens, 3.0)
+    place_screens(w, times_of(w), screens, 3.0, fixes_fn=lambda t: t.replace("Whirl", "world"))
