@@ -2,7 +2,7 @@
 title: Long YouTube video (talking head) — design
 created: 2026-11-29
 updated: 2026-11-29
-status: choices approved by Juan in chat 2026-11-29; builder check done; awaiting Juan's approval of this document
+status: approved by Juan 2026-11-29
 ---
 
 # Long YouTube video, talking-head kind — design
