@@ -23,8 +23,8 @@ _TENS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "sev
          "eighty": 80, "ninety": 90}
 _SCALES = {"thousand": 10**3, "million": 10**6, "billion": 10**9}
 _SUFFIX = {"k": 10**3, "m": 10**6, "b": 10**9}
-_DIGITS = re.compile(r"^\$?(\d[\d,]*(?:\.\d+)?|\.\d+)(%|k|m|b)?$")
-_PERCENT = {"percent", "%"}
+_DIGITS = re.compile(r"^\$?(\d[\d,]*(?:\.\d+)?|\.\d+)(%|k|m|b|x)?$")
+_PERCENT = {"percent", "%", "x", "times"}
 
 
 def _clean(token: str) -> str:
@@ -51,6 +51,11 @@ def _digits(toks: list[str]) -> tuple[Decimal, int] | None:
 
 
 def _words(toks: list[str]) -> tuple[Decimal, int] | None:
+    big = {"hundred", *_SCALES}
+    if len(toks) > 2 and toks[0] == "half" and toks[1] == "a" and toks[2] in _SCALES:
+        return Decimal("0.5") * _SCALES[toks[2]], 3
+    if len(toks) > 1 and toks[0] == "a" and toks[1] in big:
+        toks = ["one", *toks[1:]]
     total = current = 0
     i = 0
     seen = False
@@ -59,9 +64,9 @@ def _words(toks: list[str]) -> tuple[Decimal, int] | None:
         t = toks[i].replace("-", " ").split()
         if len(t) == 2 and t[0] in _TENS and t[1] in _UNITS and 0 < _UNITS[t[1]] < 10:
             current += _TENS[t[0]] + _UNITS[t[1]]
-        elif len(t) == 1 and t[0] in _UNITS and (not seen or current % 100 == 0):
+        elif len(t) == 1 and t[0] in _UNITS and (current % 100 == 0 or (current % 100 >= 20 and current % 10 == 0)):
             current += _UNITS[t[0]]
-        elif len(t) == 1 and t[0] in _TENS and (not seen or current % 100 == 0):
+        elif len(t) == 1 and t[0] in _TENS and current % 100 == 0:
             current += _TENS[t[0]]
         elif len(t) == 1 and t[0] == "hundred" and seen:
             current *= 100
@@ -114,8 +119,12 @@ def spoken_number(tokens: list[str]) -> str | None:
     return hit[0] if hit else None
 
 
+def _lone_one(toks: list[str], used: int) -> bool:
+    return used == 1 and _clean(toks[0]) == "one"
+
+
 def find_numbers(words: list[Word]) -> list[dict]:
-    """Every number Juan says: source second, the words as said, the plain value."""
+    """Every number Juan says: source second, the words as said, the plain value (a lone "one" is skipped)."""
     toks = [w.text for w in words]
     found: list[dict] = []
     i = 0
@@ -125,6 +134,9 @@ def find_numbers(words: list[Word]) -> list[dict]:
             i += 1
             continue
         value, used = hit
+        if _lone_one(toks[i:], used):
+            i += 1
+            continue
         found.append({
             "at": round(words[i].start, 3),
             "said": " ".join(toks[i : i + used]),
@@ -150,6 +162,8 @@ def check_pill(kept: list[Word], at_idx: int, text: str) -> None:
         if hit is None:
             continue
         value, used = hit
+        if _lone_one(window[i:], used) and want != "1":
+            continue
         if value != want:
             said = " ".join(window[i : i + used])
             raise PrepError(f"the pill says “{text}” but Juan said “{said}”")

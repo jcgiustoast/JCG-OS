@@ -19,6 +19,16 @@ from .helpers import words_from
         (["1.2", "million"], "1200000"),
         (["twenty-five"], "25"),
         (["fourteen", "percent"], "14"),
+        (["twenty", "five"], "25"),
+        (["three", "hundred", "forty", "five", "thousand"], "345000"),
+        (["two", "thousand", "twenty", "four"], "2024"),
+        (["a", "hundred"], "100"),
+        (["a", "million"], "1000000"),
+        (["half", "a", "million"], "500000"),
+        (["3.5x"], "3.5"),
+        (["10x"], "10"),
+        (["ten", "x"], "10"),
+        (["ten", "times"], "10"),
         (["the"], None),
         (["and", "forty"], None),
     ],
@@ -61,3 +71,19 @@ def test_fit_card_wraps_within_1500():
 def test_fit_card_too_long_stops():
     with pytest.raises(PrepError, match="doesn't fit"):
         fit_card("", " ".join(["sell the problem before the offer"] * 5))
+
+
+def test_pill_twenty_five_rejects_20_accepts_25():
+    kept = words_from("about twenty five percent of them")
+    with pytest.raises(PrepError):
+        check_pill(kept, 0, "20%")
+    check_pill(kept, 0, "25%")
+
+
+def test_pill_skips_lone_one():
+    check_pill(words_from("no one pays 40% here"), 0, "40%")
+
+
+def test_find_numbers_skips_lone_one():
+    from content.scripts.video.prep.long_moments import find_numbers
+    assert [n["value"] for n in find_numbers(words_from("no one paid twenty five"))] == ["25"]

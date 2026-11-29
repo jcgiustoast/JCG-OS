@@ -20,3 +20,8 @@ def test_tweet_card_box_covers_key_line(tmp_path):
 def test_tweet_key_line_not_in_text_stops(tmp_path):
     with pytest.raises(PrepError):
         make_tweet_card(tmp_path / "t.png", "A", "@a", TEXT, "never said this")
+
+
+def test_tweet_key_matches_whole_words(tmp_path):
+    with pytest.raises(PrepError):
+        make_tweet_card(tmp_path / "t.png", "A", "@a", "the story sells", "tory sell")

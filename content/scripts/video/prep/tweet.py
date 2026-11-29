@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -45,7 +46,8 @@ def _wrap(text: str, font: ImageFont.FreeTypeFont, limit: int) -> list[tuple[str
 def make_tweet_card(out: Path, name: str, handle: str, text: str, key_line: str) -> dict:
     flat = " ".join(text.split())
     key = " ".join(key_line.split())
-    at = flat.lower().find(key.lower()) if key else -1
+    m = re.search(rf"(?<!\w){re.escape(key)}(?!\w)", flat, re.I) if key else None
+    at = m.start() if m else -1
     if at < 0:
         raise PrepError(f"the key line “{key_line}” is not in the tweet text")
     end = at + len(key)
