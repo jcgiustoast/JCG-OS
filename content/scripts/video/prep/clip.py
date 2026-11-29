@@ -30,7 +30,7 @@ class ClipSpec:
     source: Path
     window: tuple[float, float]  # seconds of the source to cut out
     parts: list[Part]  # kept, in the order they play
-    drop: list[str]  # phrases to cut out of any part
+    drop: list  # phrases to cut out of any part; {"words", "at"} cuts only the copy said at `at` source seconds
 
 
 def load_clip(job: Path) -> ClipSpec:
@@ -43,14 +43,17 @@ def load_clip(job: Path) -> ClipSpec:
         s, e = (float(x) for x in data["window"])
         parts = [Part(str(p["from"]).strip(), str(p["to"]).strip()) for p in data["parts"]]
         source = Path(data["source"])
-        drop = [str(d).strip() for d in data.get("drop", [])]
+        drop = [
+            {"words": str(d["words"]).strip(), "at": float(d["at"])} if isinstance(d, dict) else str(d).strip()
+            for d in data.get("drop", [])
+        ]
     except (ValueError, KeyError, TypeError) as err:
         raise PrepError(f"clip.json is not valid ({err}). It needs source, window [start, end] and parts.") from err
     if not s < e:
         raise PrepError(f"clip.json: the window {s}–{e} must start before it ends.")
     if not parts:
         raise PrepError("clip.json has no parts to keep.")
-    if any(not p.start or not p.end for p in parts) or any(not d for d in drop):
+    if any(not p.start or not p.end for p in parts) or any(not (d["words"] if isinstance(d, dict) else d) for d in drop):
         raise PrepError("clip.json has an empty phrase.")
     if not source.exists():
         raise PrepError(f"clip.json: the source file is missing: {source}")
@@ -92,6 +95,26 @@ def _hit(words: list[Word], phrase: str, after: int) -> tuple[int, int] | None:
     return None
 
 
+TIMED_DROP_SLACK = 0.75  # seconds a timed drop may sit from where the words are heard
+
+
+def _timed_drop(words: list[Word], drop: dict, first: int, last: int, offset: float) -> range:
+    """The one copy of drop["words"] said nearest drop["at"] (source seconds) inside this part."""
+    local = drop["at"] - offset
+    if not words[first].start - TIMED_DROP_SLACK <= local <= words[last].end + TIMED_DROP_SLACK:
+        return range(0)  # said outside this part: nothing to cut here
+    best = None
+    at = first
+    while (h := _hit(words, drop["words"], at)) is not None and h[1] <= last:
+        gap = abs(words[h[0]].start - local)
+        if gap <= TIMED_DROP_SLACK and (best is None or gap < best[0]):
+            best = (gap, h)
+        at = h[0] + 1
+    if best is None:
+        raise PrepError(f"drop “{drop['words']}” at {drop['at']:g} s: I didn't hear those words there")
+    return range(best[1][0], best[1][1] + 1)
+
+
 def select_parts(words: list[Word], spec: ClipSpec) -> list[list[int]]:
     """Per part, the word indices to keep: from the `from` phrase to the `to` phrase, minus fillers and drops."""
     heard = words
@@ -108,6 +131,9 @@ def select_parts(words: list[Word], spec: ClipSpec) -> list[list[int]]:
         first, last = a[0], b[1]
         gone: set[int] = set()
         for phrase in spec.drop:
+            if isinstance(phrase, dict):
+                gone.update(_timed_drop(heard, phrase, first, last, spec.window[0]))
+                continue
             at = first
             while (h := _hit(heard, phrase, at)) is not None and h[1] <= last:
                 gone.update(range(h[0], h[1] + 1))

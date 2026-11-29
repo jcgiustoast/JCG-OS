@@ -554,7 +554,7 @@ def _out_time(t: float, spans: list[dict], duration: float) -> float:
     return duration
 
 
-def _shorts(kept: list[Word], times: list, shorts: list[dict]) -> list[dict]:
+def _shorts(kept: list[Word], times: list, shorts: list[dict], restarts: list[dict]) -> list[dict]:
     stream = scr._stream(kept)
     out = []
     for n, s in enumerate(shorts, start=1):
@@ -566,6 +566,7 @@ def _shorts(kept: list[Word], times: list, shorts: list[dict]) -> list[dict]:
             raise PrepError(f"Short {n}: I didn't hear “{s['to']}” after “{s['from']}”")
         src_start, src_end = kept[a[0]].start, kept[b[1]].end
         length = src_end - src_start
+        window = [round(max(0.0, src_start - SHORT_PAD), 2), round(src_end + SHORT_PAD, 2)]
         if not SHORT_MIN <= length <= SHORT_MAX:
             raise PrepError(f"short {n} is {length:.0f} s — keep it 30–90 s")
         out.append({
@@ -573,7 +574,10 @@ def _shorts(kept: list[Word], times: list, shorts: list[dict]) -> list[dict]:
             "srcStart": round(src_start, 3), "srcEnd": round(src_end, 3),
             "outStart": times[a[0]][0], "outEnd": times[b[1]][1],
             "why": s["why"],
-            "window": [round(max(0.0, src_start - SHORT_PAD), 2), round(src_end + SHORT_PAD, 2)],
+            "window": window,
+            # approved restarts said inside the window: ready timed drops for the short's clip.json
+            "drop": [{"words": r["words"], "at": r["start"]} for r in restarts
+                     if window[0] <= r["start"] < window[1]],
         })
     return out
 
@@ -617,7 +621,7 @@ def build_long_edl(job: Path, words: list[Word], silences=None) -> dict:
         "moments": placed,
         "pieces": split_pieces(spans, placed, duration, FPS, target),
         "leftOut": left_out,
-        "shorts": _shorts(kept, times, plan["shorts"]),
+        "shorts": _shorts(kept, times, plan["shorts"], plan["restarts"]),
         "restarts": [{"start": r["start"], "end": r["end"], "words": r["words"]} for r in plan["restarts"]],
         "zoomOriginY": ZOOM["originY"],
         "look": _look(),
@@ -665,7 +669,12 @@ def write_long_review(edl: dict, path: Path) -> None:
             f"- Short {n}: {_mmss(s['outStart'])}–{_mmss(s['outEnd'])} in the video, {length:.0f} s"
             f" — “{s['from']}” … “{s['to']}” — why: {s['why']}."
             f" clip.json window (recording seconds): [{s['window'][0]}, {s['window'][1]}]"
+            + (f"; restarts to drop: " + ", ".join(f"“{d['words']}” at {d['at']:g} s" for d in s["drop"])
+               if s["drop"] else "")
         )
+        snippet = {"source": str(Path(path).parent / "take.mp4"), "window": s["window"],
+                   "parts": [{"from": s["from"], "to": s["to"]}], "drop": s["drop"]}
+        lines.append(f"  clip.json: {json.dumps(snippet, ensure_ascii=False)}")
     lines += [] if edl["shorts"] else ["- none"]
     lines += ["", f"Pieces: {len(edl['pieces'])}", ""]
     Path(path).write_text("\n".join(lines), encoding="utf-8")

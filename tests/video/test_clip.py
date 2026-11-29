@@ -271,3 +271,27 @@ def test_review_joins_dash_tokens(tmp_path):
     edl = build_clip_edl(job, words_from(TEXT.replace("post purchase", "post -purchase")), [])
     write_clip_review(edl, job / "review.md")
     assert "post-purchase" in (job / "review.md").read_text(encoding="utf-8")
+
+
+# ---- fix wave: a timed drop cuts only the copy said at that time ----
+def test_timed_drop_cuts_only_that_copy():
+    words = words_from("so the the plan is the best")  # second "the" at 0.6, "the best" at 1.5
+    spec = ClipSpec(Path("x.mp4"), (10.0, 70.0), [Part("so", "best")], [{"words": "the", "at": 10.3}])
+    assert select_parts(words, spec) == [[0, 2, 3, 4, 5, 6]]
+
+
+def test_timed_drop_not_heard_there_stops():
+    words = words_from("so the the plan is the best")
+    spec = ClipSpec(Path("x.mp4"), (10.0, 70.0), [Part("so", "best")], [{"words": "best", "at": 10.3}])
+    with pytest.raises(PrepError, match="best"):
+        select_parts(words, spec)
+
+
+def test_load_clip_reads_timed_drop(tmp_path):
+    src = tmp_path / "take.mp4"
+    src.write_bytes(b"x")
+    (tmp_path / "clip.json").write_text(json.dumps({
+        "source": str(src), "window": [10, 70], "parts": [{"from": "a", "to": "b"}],
+        "drop": ["um yeah", {"words": "the", "at": 12.5}],
+    }), encoding="utf-8")
+    assert load_clip(tmp_path).drop == ["um yeah", {"words": "the", "at": 12.5}]

@@ -425,3 +425,47 @@ def test_sideways_file_rotated_upright_stops(tmp_path):
                     "-c", "copy", str(rotated)], check=True)
     with pytest.raises(PrepError, match="filmed upright"):
         normalize_wide(rotated, tmp_path / "take.mp4")
+
+
+# ---- fix wave: what the review shows, squeezed moments, restarts inside shorts ----
+def test_review_shows_card_words_as_drawn(tmp_path):
+    _job(tmp_path, [{"show": "card", "from": "it costs", "to": "almost nothing", "small": "It costs",
+                     "big": "Almost nothing"}])
+    edl = build_long_edl(tmp_path, _talk("it costs almost nothing"), silences=[])
+    write_long_review(edl, tmp_path / "review.md")
+    text = (tmp_path / "review.md").read_text(encoding="utf-8")
+    assert "Almost nothing" in text and "ALMOST NOTHING" not in text
+
+
+def test_moment_cut_short_by_the_next_stops(tmp_path):
+    _png(tmp_path / "pictures" / "p.png")
+    _job(tmp_path, [
+        {"show": "proof", "at": "alpha", "picture": "p.png"},
+        {"show": "number", "at": "forty percent", "text": "40%"},
+    ])
+    with pytest.raises(PrepError, match=r"the brand page at 00:06 would only show for 0\.9 s — "
+                                        r"the number pill right after it cuts it short; move or drop one"):
+        build_long_edl(tmp_path, _talk("alpha b c forty percent"), silences=[])
+
+
+def test_moment_cut_short_by_the_end_screen_stops(tmp_path):
+    _job(tmp_path, [{"show": "number", "at": "forty percent", "text": "40%"}])
+    with pytest.raises(PrepError, match=r"the number pill at 00:06 would only show for 0\.\d s — "
+                                        r"the face-only last 20 s cuts it short"):
+        build_long_edl(tmp_path, _talk("forty percent", tail=66), silences=[])
+
+
+def test_review_lists_restarts_inside_a_short_as_drops(tmp_path):
+    words = words_from(f"{_fill(20, 'a')} nobody buys the the water {_fill(150, 'b')} that's the trick {_fill(30, 'z')}")
+    _job(tmp_path, [], restarts=[{"start": 6.6, "end": 6.9, "words": "the"}],
+         shorts=[{"from": "nobody buys", "to": "that's the trick", "why": "bold claim then a rule"}])
+    edl = build_long_edl(tmp_path, words, silences=[])
+    assert edl["shorts"][0]["drop"] == [{"words": "the", "at": 6.6}]
+    write_long_review(edl, tmp_path / "review.md")
+    text = (tmp_path / "review.md").read_text(encoding="utf-8")
+    line = next(ln for ln in text.splitlines() if ln.lstrip().startswith("clip.json:"))
+    snippet = _json.loads(line.split("clip.json:", 1)[1])
+    assert snippet["source"] == str(tmp_path / "take.mp4")
+    assert snippet["window"] == edl["shorts"][0]["window"]
+    assert snippet["drop"] == [{"words": "the", "at": 6.6}]
+    assert snippet["parts"] == [{"from": "nobody buys", "to": "that's the trick"}]

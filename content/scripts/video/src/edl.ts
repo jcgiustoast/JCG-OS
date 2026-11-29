@@ -198,6 +198,7 @@ export type LongEdl = {
     outEnd: number;
     why: string;
     window: number[];
+    drop: { words: string; at: number }[]; // restarts inside the window, ready for the short's clip.json
   }[];
   restarts: { start: number; end: number; words: string }[]; // source seconds
   zoomOriginY: number;
