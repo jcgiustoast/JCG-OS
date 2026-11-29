@@ -1,0 +1,145 @@
+"""The edited clip's source: which parts of a long conversation to keep, found by Juan's words."""
+from __future__ import annotations
+
+import json
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+
+from .cuts import keep_spans, to_out, total
+from .edl import LAYOUT, PrepError
+from .media import FPS
+from .pictures import _key, find_phrase
+from .words import Word
+
+CLIP = LAYOUT["clip"]
+VIDEO_W, VIDEO_H = CLIP["video"]["w"], CLIP["video"]["h"]
+FILLERS = set(CLIP["fillers"])
+
+
+@dataclass(frozen=True)
+class Part:
+    start: str  # first words of the part
+    end: str  # last words of the part
+
+
+@dataclass(frozen=True)
+class ClipSpec:
+    source: Path
+    window: tuple[float, float]  # seconds of the source to cut out
+    parts: list[Part]  # kept, in the order they play
+    drop: list[str]  # phrases to cut out of any part
+
+
+def load_clip(job: Path) -> ClipSpec:
+    """Read clip.json from the job folder; stop with a plain message if anything is off."""
+    path = Path(job) / "clip.json"
+    if not path.exists():
+        raise PrepError(f"No clip.json in {job}. Write it first (source, window, parts).")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        s, e = (float(x) for x in data["window"])
+        parts = [Part(str(p["from"]).strip(), str(p["to"]).strip()) for p in data["parts"]]
+        source = Path(data["source"])
+        drop = [str(d).strip() for d in data.get("drop", [])]
+    except (ValueError, KeyError, TypeError) as err:
+        raise PrepError(f"clip.json is not valid ({err}). It needs source, window [start, end] and parts.") from err
+    if not s < e:
+        raise PrepError(f"clip.json: the window {s}–{e} must start before it ends.")
+    if not parts:
+        raise PrepError("clip.json has no parts to keep.")
+    if any(not p.start or not p.end for p in parts) or any(not d for d in drop):
+        raise PrepError("clip.json has an empty phrase.")
+    if not source.exists():
+        raise PrepError(f"clip.json: the source file is missing: {source}")
+    return ClipSpec(source, (s, e), parts, drop)
+
+
+def cut_window(source: Path, window: tuple[float, float], dst: Path) -> None:
+    """Cut the window out of the source at 1080x608, 30 fps — scaled to fit, never cropped."""
+    vf = (
+        f"scale={VIDEO_W}:{VIDEO_H}:force_original_aspect_ratio=decrease,"
+        f"pad={VIDEO_W}:{VIDEO_H}:(ow-iw)/2:(oh-ih)/2,fps={FPS},format=yuv420p,setsar=1"
+    )
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-loglevel", "error",
+            "-ss", str(window[0]), "-to", str(window[1]), "-i", str(source),
+            "-vf", vf,
+            "-c:v", "libx264", "-preset", "medium", "-crf", "18",
+            "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+            "-movflags", "+faststart",
+            str(dst),
+        ],
+        check=True,
+    )
+
+
+def _hit(words: list[Word], phrase: str, after: int) -> tuple[int, int] | None:
+    """(first, last) word index of the phrase, searching from `after`; None if absent."""
+    first = find_phrase(words, phrase, after)
+    if first < 0:
+        return None
+    left = len([k for k in (_key(t) for t in phrase.split()) if k])
+    seen = 0
+    for i in range(first, len(words)):
+        if _key(words[i].text):
+            seen += 1
+            if seen == left:
+                return first, i
+    return None
+
+
+def select_parts(words: list[Word], spec: ClipSpec, fixes_fn=lambda t: t) -> list[list[int]]:
+    """Per part, the word indices to keep: from the `from` phrase to the `to` phrase, minus fillers and drops."""
+    heard = [Word(fixes_fn(w.text), w.start, w.end) for w in words]
+    out: list[list[int]] = []
+    for n, part in enumerate(spec.parts, start=1):
+        a = _hit(heard, part.start, 0)
+        if a is None:
+            raise PrepError(f"Part {n}: I didn't hear “{part.start}”")
+        b = _hit(heard, part.end, a[0])
+        if b is None:
+            if _hit(heard, part.end, 0) is not None:
+                raise PrepError(f"Part {n}: “{part.end}” comes before “{part.start}”")
+            raise PrepError(f"Part {n}: I didn't hear “{part.end}”")
+        first, last = a[0], b[1]
+        gone: set[int] = set()
+        for phrase in spec.drop:
+            at = first
+            while (h := _hit(heard, phrase, at)) is not None and h[1] <= last:
+                gone.update(range(h[0], h[1] + 1))
+                at = h[1] + 1
+        out.append([
+            i for i in range(first, last + 1)
+            if i not in gone and _key(heard[i].text) not in FILLERS
+        ])
+    return out
+
+
+def clip_spans(
+    words: list[Word], parts_idx: list[list[int]], silences: list[tuple[float, float]]
+) -> tuple[list[dict], dict[int, tuple[float, float]]]:
+    """Lay the parts end to end. Returns the spans (hard=True where a part starts after the first)
+    and each kept word's start/end in the finished video."""
+    spans_out: list[dict] = []
+    times: dict[int, tuple[float, float]] = {}
+    offset = 0.0
+    for n, idx in enumerate(parts_idx):
+        if not idx:
+            continue
+        part_words = [words[i] for i in idx]
+        lo, hi = part_words[0].start, part_words[-1].end
+        quiet = [(max(a, lo), min(b, hi)) for a, b in silences if b > lo and a < hi]
+        spans = keep_spans(part_words, silences=quiet)
+        for k, s in enumerate(spans):
+            spans_out.append({
+                "srcStart": round(s.src_start, 3),
+                "srcEnd": round(s.src_end, 3),
+                "outStart": round(offset + s.out_start, 3),
+                "hard": n > 0 and k == 0,
+            })
+        for i, w in zip(idx, part_words):
+            times[i] = (round(offset + to_out(w.start, spans), 3), round(offset + to_out(w.end, spans), 3))
+        offset += total(spans)
+    return spans_out, times
