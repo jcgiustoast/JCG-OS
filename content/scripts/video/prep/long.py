@@ -632,7 +632,7 @@ def _moment_line(m: dict) -> str:
     else:
         lay = m["layout"]
         small = f"small: {lay['small']}; " if lay["small"] else ""
-        what = f"lesson card — {small}BIG: {' '.join(lay['big']).upper()}"
+        what = f"lesson card — {small}big: {' '.join(lay['big'])}"
     return f"- {at}: {what}{said}"
 
 
