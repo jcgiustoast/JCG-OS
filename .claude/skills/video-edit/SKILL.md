@@ -1,9 +1,9 @@
 ---
 name: video-edit
-description: Use when Juan hands over a selfie recording and wants a finished short ("edit my video", "make the ranking short", "rank these", a phone video plus screenshots) — turns the raw recording and one screenshot per item into a ready-to-post 1080×1920 MP4 in Max Wellcopy's ranking layout, or in the Transparent Background look (title box, pictures as cards or full-screen with Juan cut out on top), in Juan's brand. Triggers for Transparent Background: "transparent background", "cut-out short", a recording plus pictures plus a headline. The edited-clip look is not built yet.
+description: Use when Juan hands over a selfie recording and wants a finished short ("edit my video", "make the ranking short", "rank these", a phone video plus screenshots) — turns the raw recording and one screenshot per item into a ready-to-post 1080×1920 MP4 in Max Wellcopy's ranking layout, or in the Transparent Background look (title box, pictures as cards or full-screen with Juan cut out on top), in Juan's brand. Triggers for Transparent Background: "transparent background", "cut-out short", a recording plus pictures plus a headline. Also the edited clip: a 20–60 s moment of a long conversation (his podcast guest spots, later his YouTube videos) cut into a vertical short with word pops, text-only and proof screens — triggers: "edited clip", "clip this moment", "short from the podcast".
 ---
 
-# Video edit — the ranking short and the Transparent Background short
+# Video edit — the ranking short, the Transparent Background short and the edited clip
 
 Two formats. The ranking short is below. For Transparent Background, jump to its own section further down.
 
@@ -67,3 +67,24 @@ Code format name is `transparent`. Design: same spec as above.
 For a first video on a new wall, run the matte step on the first full-screen moment before showing Juan the list and look at three frames (hair, hands, edge). If rough, say so in one line and recommend a plain wall next time. Render only if he accepts the look.
 
 Talking to Juan: same plain-speech rules as above.
+
+# Edited clip short
+
+A moment of a long 16:9 conversation in, finished vertical video out. Juan films nothing new. The wide video sits in the middle of a black frame, uncropped (1080×608). Under it his words pop up one at a time: small white, except the key words, which are big and purple (#B084D3, Big Shoulders). Two other screens can take over for a few seconds while the voice keeps running: **text-only** (video gone, a small white line plus a big purple punchline — no small captions) and **proof** (a picture card with a red underline on the key line, word pops under it). No stickers, no emoji, no music. Juan's choices 2026-11-28/29 (spec `docs/superpowers/specs/2026-11-29-edited-clip-short-design.md`). Code format name is `clip`, composition `EditedClip`. First one: the pan pack moment of the Andrew Faris episode (job `content/video/2026-11-29-pan-pack/`).
+
+## What Juan hands over
+
+- Nothing new. The long video sits in `content/video/sources/` (gitignored; downloads with yt-dlp only on Juan's yes).
+- Claude picks the moment with him in chat (from the transcript), in his own words, and agrees the order of the pieces.
+
+## Steps
+
+1. **Job folder** `content/video/<YYYY-MM-DD>-<slug>/` with a hand-written `clip.json`: `{"source": "<full path>", "window": [start_s, end_s], "parts": [{"from": "first words", "to": "last words"}], "drop": ["words to cut inside a part"]}`. Window = a stretch a little wider than the moment. Parts play in the order listed (the claim can move to the front); joins between parts are hard cuts. "um", "uh" and pauses are cut by themselves.
+2. **Prep:** `python content/scripts/video/make_short.py clip <job> --step prep` → cuts the window wide, transcribes, writes a `screens.json` stub (never overwrites). Change the window → run prep again (plan stops otherwise).
+3. Read `words.json`, fix the parts; whisper slips go in `fixes.json` (two-word keys work, e.g. `{"app sales": "upsells"}`).
+4. **Proof picture** if the moment needs one, in `pictures/`. A plain mock: `python -m content.scripts.video.prep.proof <job> --title "…" --line "…" --line "…" --button "…" --underline 0` prints the red-line box to paste. No brand, no logo, no numbers Juan didn't say.
+5. **Fill `screens.json`:** `{"key": ["phrases", "in order"], "screens": [{"show": "proof", "from": "…", "to": "…", "picture": "proof.png", "underline": {"x","y","w"}}, {"show": "text", "from": "…", "to": "…", "small": ["line"], "big": "punchline"}]}`. Text screens may only use words he says there, in order (plan checks).
+6. **Plan:** `--step plan` → `edl.json` + `review.md`. Stops (exit 2) naming the part, screen or phrase that doesn't work.
+7. **Show Juan** the wording (parts in order, key words, each screen) and stills of each screen (`npx remotion still src/index.ts EditedClip <png> --props=<job>/edl.json --frame=N` after staging, or render first frames). Render only after his yes.
+8. **Render:** `--step render` (or `all` = plan + render). Refuses an out-of-date edit list. Phone copy for Juan: `ffmpeg -i out/<name>.mp4 -c:v libx264 -crf 26 -c:a copy <name>-phone.mp4`, under 30 MB, SendUserFile.
+9. Post text credits the show it came from (Andrew Faris' podcast for the pan pack).
