@@ -96,13 +96,34 @@ One long take of Juan talking in, finished 1920×1080 YouTube video out, edited 
 ## What Juan hands over
 
 - **One take**, phone held sideways, 4K, its own sound (no separate mic). Original file, dropped into `<job>/raw/` (exactly one video).
+- **Film with HDR off** (iPhone: Settings › Camera › Formats › HDR Video off). If a take is HDR anyway, prep turns it into standard colour so his face doesn't come out grey. A take filmed upright is refused: the long video needs the phone sideways.
 - Nothing else. Claude finds the pictures and tweets and proposes every moment. Juan approves.
 
 ## Steps
 
 1. **Job folder** `content/video/<YYYY-MM-DD>-<slug>/` (gitignored). Take into `raw/`.
-2. **Prep:** `python content/scripts/video/make_short.py long <job> --step prep`. Writes `take.mp4` (working copy), `words.json`, `suggestions.json` (restarts found, numbers he said) and a `moments.json` stub that is never overwritten.
-3. **Read the transcript** (`words.json`) and fill `moments.json` at Max-like density: about one moment every 30–60 s, not every sentence. Format in the design spec. Everything is anchored on his words, in order.
+2. **Prep:** `python content/scripts/video/make_short.py long <job> --step prep`. Writes `take.mp4` (working copy), `words.json`, `suggestions.json` (restarts found, numbers he said) and a `moments.json` stub that is never overwritten. Prep takes roughly 20–40 min for a 20-min take (4K decode + the working copy, then whisper). Tell Juan "about half an hour" and run it in the background.
+3. **Read the transcript** (`words.json`) and fill `moments.json` at Max-like density: about one moment every 30–60 s, not every sentence. Everything is anchored on his words, in order. Format:
+
+   ```json
+   {"restarts": [{"start": 12.30, "end": 13.10, "words": "the thing is"}],
+    "moments": [
+     {"show": "proof",  "at": "liquid death", "until": "sells water", "picture": "liquid-death.png", "logo": "liquid-death-logo.png", "redact": [{"x": 900, "y": 40, "w": 300, "h": 60}]},
+     {"show": "tweet",  "at": "he tweeted",   "until": "never again", "picture": "tweet-1.png", "highlight": {"x": 40, "y": 210, "w": 900, "h": 120}},
+     {"show": "number", "at": "forty percent", "text": "40%"},
+     {"show": "card",   "from": "the rule is", "to": "before the offer", "small": "the rule", "big": "sell the problem before the offer"}
+    ],
+    "shorts": [{"from": "nobody buys water", "to": "that's the whole trick", "why": "bold claim, one example with a number, a rule"}]}
+   ```
+
+   - `restarts`: times are recording seconds from `words.json` (copy them from `suggestions.json`; its extra `kept` key is ignored). `words` must still match the words at those times.
+   - Every other field is anchored on his words, searched in order, each after the previous moment. Moments must follow the order he speaks and not overlap.
+   - `until` is optional: proof defaults to 5 s, tweet to 6 s, always capped by the next moment. A number pill is always 2.5 s (no `until`). A card runs from `from` to `to`, held 2–6 s.
+   - `picture`, `logo`: file names in `pictures/`. `redact` (proof) and `highlight` (tweet) are boxes in the picture's own pixels, each `{"x", "y", "w", "h"}` (objects, not `[x, y, w, h]` lists), inside the picture. `redact` is a list of boxes, drawn black; `highlight` is one box.
+   - `number` `text`: the figure he said. A `%` on the pill needs "percent" said there; a `$` needs "dollars".
+   - `card` `big` (and `small`): only his words from that stretch, in order; words may be left out, never added. Drawn exactly as written (case included).
+   - A moment that would be on screen under 1.5 s (the next one, or the face-only last 20 s, cuts it) stops plan: move or drop one.
+
    - Brand name → `proof` (homepage picture + logo).
    - A tweet he mentions → `tweet`, with the key line's box.
    - A figure → `number`, text = the exact figure he said.
@@ -111,13 +132,14 @@ One long take of Juan talking in, finished 1920×1080 YouTube video out, edited 
 5. **Shorts list:** `shorts` = 30–90 s stretches: bold claim or puzzle → one concrete example with a number → a rule. Must stand alone: no "as I showed earlier". One-line why each.
 6. **Fetch pictures** in Juan's Chrome (Claude in Chrome), into `<job>/pictures/`:
    - **Homepage:** screenshot, logo cropped from the header (or the site's own logo image if the crop looks poor). Decline cookie banners. No sign-ins. Black out personal data with the moment's `redact` boxes.
-   - **Tweet:** search X for it, crop to the tweet only so his own account never shows, get the key line's box from the page's own layout. If X won't show it, draw it: `python -m content.scripts.video.prep.tweet <job> --name "…" --handle "@…" --text "…" --key "the key line" --out tweet-1.png` (prints the highlight box). Tell Juan it's a drawn copy. If the tweet can't be pinned down, ask Juan for the link at approval.
-7. **Plan:** `--step plan` → `edl.json` + `review.md`. Stops (exit 2) with a plain message naming the moment, phrase or time that doesn't work (phrase not heard, overlap, pill figure not the number said, restart words changed). Fix `moments.json`, re-run. Never force.
+   - **Privacy check on full-size pictures, before plan:** Read every file in `pictures/` at full size (not the sheet, where names, emails and order numbers are too small to read) and set `redact` from that.
+   - **Tweet:** search X for it, crop to the tweet only so his own account never shows, get the key line's box from the page's own layout. If X won't show it, draw it: `python -m content.scripts.video.prep.tweet <job> --name "…" --handle "@…" --text "…" --key "the key line" --out tweet-1.png` (prints the highlight box; refuses to replace an existing picture unless `--force`). Tell Juan it's a drawn copy. If the tweet can't be pinned down, ask Juan for the link at approval.
+7. **Plan:** `--step plan` → `edl.json` + `review.md`. Stops (exit 2) with a plain message naming the moment, phrase or time that doesn't work (phrase not heard, overlap, pill figure or unit not what he said, a moment cut to a flash, restart words changed). Fix `moments.json`, re-run. Never force.
 8. **Sheet:** `--step sheet` → `sheet/` picture pages. Show Juan with SendUserFile, plus in chat: each restart with the words removed, card and pill wording, the shorts list with times, anything left out (end-screen stretch). Say if a tweet is drawn, not captured.
-9. **Screen the hard limits** on the sheet: no Mars Men numbers, no ASTEROI client names, no men's-health brands, no Meta ads advice, no paid tool deals, personal data blacked out, nothing on screen he didn't say.
-10. **Render only after his yes:** `--step render` (or `all` = plan, sheet, render). Runs about 5–6 frames per second: roughly 75–90 min for a 15-min video the first time. Tell him, and run it in the background. Pieces of ~180 s render one by one.
+9. **Screen the hard limits**: no Mars Men numbers, no ASTEROI client names, no men's-health brands, no Meta ads advice, no paid tool deals, personal data blacked out, nothing on screen he didn't say. Do the personal-data check on each full-size still `sheet/moment-NN.png` (1920×1080): the black boxes landed, no pop-up or cookie banner left. The tiled sheet pages are for Juan's look-over, not for screening.
+10. **Render only after his yes:** `--step render` (or `all` = plan, sheet, render). Runs about 5–6 frames per second: roughly 75–90 min for a 15-min video the first time. Tell him, and run it in the background. Pieces of ~180 s render one by one. Once the final file passes its checks, `out/joined.mp4` and `out/bundle` are deleted to save disk (several GB on a 20-min take); the pieces are kept so a fix re-renders fast.
 11. **Fixes** come by time ("at 4:30 the number is wrong"). Edit `moments.json` → plan → render. Only the touched piece re-renders. If it crashes, finished pieces are kept: re-run render to continue.
 12. **Deliver:** `<job>/out/<job-name>.mp4`, opened for Juan. He uploads to YouTube himself. No phone copy.
-13. **A chosen short:** make it with the edited clip look. `clip.json` window = the one in `review.md` for that short.
+13. **A chosen short:** make it with the edited clip look. `review.md` prints a ready `clip.json` line per short: `source` = the job's `take.mp4` (the file `words.json` was timed on; the raw recording can carry a start offset, so its seconds may not line up), `window` in recording seconds, `parts`, and `drop` = the approved restarts inside that window as `{"words", "at"}` entries. A timed drop cuts only the copy said at that second (a plain phrase drop would cut every copy, the kept one too).
 
 Talking to Juan: same plain-speech rules as above (no file names, one bolded question at a time). Say "the number at 4:30", not a moment number.
