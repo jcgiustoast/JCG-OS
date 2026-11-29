@@ -649,3 +649,76 @@ def test_long_sound_failure_is_plain(tmp_path, monkeypatch, capsys):
     assert make_short.main(["long", str(job), "--step", "render"]) == 3
     err = capsys.readouterr().err
     assert "finished chunks are kept; run render again" in err and "Traceback" not in err
+
+
+# ---- fix wave: disk, whisper on long audio ----
+def _fake_finish(monkeypatch, lufs):
+    def run(cmd, **kw):
+        if "bundle" in cmd:
+            Path(cmd[cmd.index("--out-dir") + 1]).mkdir(parents=True, exist_ok=True)
+            (Path(cmd[cmd.index("--out-dir") + 1]) / "take.mp4").write_bytes(b"copy")
+            return subprocess.CompletedProcess(cmd, 0)
+        Path(cmd[5]).write_bytes(b"mp4")
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(make_short.subprocess, "run", run)
+    monkeypatch.setattr(make_short.long_render, "build_audio", lambda *a, **k: Path(a[3]).write_bytes(b"wav"))
+    monkeypatch.setattr(make_short.long_render, "join", lambda pieces, audio, out: Path(out).write_bytes(b"j"))
+    monkeypatch.setattr(make_short, "_loudnorm", lambda src, dst: Path(dst).write_bytes(b"final"))
+    monkeypatch.setattr(make_short, "check_output",
+                        lambda p: {"width": 1920, "height": 1080, "fps": 30.0, "lufs": lufs})
+
+
+def test_long_render_clears_joined_and_bundle_after_checks(tmp_path, monkeypatch):
+    job = _long_edl_job(tmp_path)
+    monkeypatch.setattr(make_short, "PUBLIC_JOB", tmp_path / "public_job")
+    _fake_finish(monkeypatch, -14.0)
+    assert make_short.main(["long", str(job), "--step", "render"]) == 0
+    out = job / "out"
+    assert (out / "ljob.mp4").exists() and (out / "pieces" / "001.mp4").exists()
+    assert not (out / "joined.mp4").exists() and not (out / "bundle").exists()
+
+
+def test_long_render_keeps_joined_when_the_check_fails(tmp_path, monkeypatch):
+    job = _long_edl_job(tmp_path)
+    monkeypatch.setattr(make_short, "PUBLIC_JOB", tmp_path / "public_job")
+    _fake_finish(monkeypatch, -20.0)
+    assert make_short.main(["long", str(job), "--step", "render"]) != 0
+    assert (job / "out" / "joined.mp4").exists()
+
+
+def test_long_prep_turns_off_whisper_carry_over(tmp_path, monkeypatch):
+    import content.scripts.video.prep.transcribe as tr
+    seen = {}
+
+    def fake(*a, **k):
+        seen.update(k)
+        return words_from("so this pan works")
+
+    monkeypatch.setattr(tr, "transcribe", fake)
+    monkeypatch.setattr(make_short, "normalize_wide", lambda s, d: Path(d).write_bytes(b"v"))
+    make_short.prep_long(_ljob(tmp_path))
+    assert seen.get("condition_on_previous_text") is False
+
+
+def test_transcribe_passes_carry_over_to_whisper(tmp_path, monkeypatch):
+    import sys
+    import types
+
+    import content.scripts.video.prep.transcribe as tr
+    calls = []
+
+    class FakeModel:
+        def __init__(self, *a, **k):
+            pass
+
+        def transcribe(self, audio, **k):
+            calls.append(k)
+            return [], None
+
+    monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=FakeModel))
+    monkeypatch.setattr(tr, "load_audio", lambda p: [])
+    tr.transcribe(tmp_path / "a.mp4")
+    tr.transcribe(tmp_path / "a.mp4", condition_on_previous_text=False)
+    assert calls[0]["condition_on_previous_text"] is True
+    assert calls[1]["condition_on_previous_text"] is False

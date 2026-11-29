@@ -27,12 +27,15 @@ def load_audio(path: Path):
     return np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
 
 
-def transcribe(path: Path, model: str = "small", language: str = "en") -> list[Word]:
+def transcribe(path: Path, model: str = "small", language: str = "en",
+               condition_on_previous_text: bool = True) -> list[Word]:
+    """condition_on_previous_text=False for long takes: on 20 min of audio whisper can loop a phrase."""
     from faster_whisper import WhisperModel  # slow import, keep it local
 
     whisper = WhisperModel(model, device="cpu", compute_type="int8")
     segments, _info = whisper.transcribe(
-        load_audio(path), language=language, word_timestamps=True, vad_filter=False
+        load_audio(path), language=language, word_timestamps=True, vad_filter=False,
+        condition_on_previous_text=condition_on_previous_text,
     )
     words: list[Word] = []
     for seg in segments:

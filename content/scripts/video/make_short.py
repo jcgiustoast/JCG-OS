@@ -26,7 +26,8 @@ Job folder: raw/ (one recording), moments.json (stub, then hand-edited), picture
 prep   -> take.mp4 (2560x1440), words.json, suggestions.json, moments.json (stub, never overwritten)
 plan   -> edl.json, review.md (needs Claude's moments.json)
 sheet  -> sheet/sheet-1.png, ... (one still per moment, for approval)
-render -> out/pieces/ (reused when unchanged), out/joined.mp4, out/<job-name>.mp4 (1920x1080, -14 LUFS, checked)
+render -> out/pieces/ (reused when unchanged), out/<job-name>.mp4 (1920x1080, -14 LUFS, checked);
+         joined.mp4 and out/bundle are deleted once the final file passes
 "all" for long = plan, sheet, render. No matte step.
 """
 from __future__ import annotations
@@ -205,7 +206,7 @@ def prep_long(job: Path, whisper_model: str = "small") -> None:
     print(f"normalising {recording.name} -> take.mp4 (2560x1440)", flush=True)
     normalize_wide(recording, take)
     print(f"transcribing (whisper {whisper_model})", flush=True)
-    words = transcribe(take, model=whisper_model)
+    words = transcribe(take, model=whisper_model, condition_on_previous_text=False)
     save_words(words, job / "words.json")
     write_suggestions(job, words)
     if write_moments_stub(job):
@@ -603,6 +604,9 @@ def render_long(job: Path, bundle: Path | None = None) -> Path:
         raise RenderError(f"{final} is off: " + "; ".join(problems))
     print(f"done: {final} ({info['width']}x{info['height']}, {info['fps']:g} fps, "
           f"{info['lufs']} LUFS)", flush=True)
+    # The final file passed: drop the big in-between copies (pieces stay, so a fix re-renders fast).
+    joined.unlink(missing_ok=True)
+    shutil.rmtree(out_dir / "bundle", ignore_errors=True)
     return final
 
 
