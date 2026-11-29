@@ -92,9 +92,9 @@ def _hit(words: list[Word], phrase: str, after: int) -> tuple[int, int] | None:
     return None
 
 
-def select_parts(words: list[Word], spec: ClipSpec, fixes_fn=lambda t: t) -> list[list[int]]:
+def select_parts(words: list[Word], spec: ClipSpec) -> list[list[int]]:
     """Per part, the word indices to keep: from the `from` phrase to the `to` phrase, minus fillers and drops."""
-    heard = [Word(fixes_fn(w.text), w.start, w.end) for w in words]
+    heard = words
     out: list[list[int]] = []
     for n, part in enumerate(spec.parts, start=1):
         a = _hit(heard, part.start, 0)
@@ -216,8 +216,8 @@ def window_note(spec: ClipSpec) -> dict:
     return {"window": [spec.window[0], spec.window[1]], "source": str(spec.source)}
 
 
-def _proof(n_job: Path, s: dict) -> dict:
-    img_w, img_h = image_size(n_job / "pictures" / s["picture"])
+def _proof(job: Path, s: dict) -> dict:
+    img_w, img_h = image_size(job / "pictures" / s["picture"])
     pr = CLIP["proof"]
     scale = min(pr["w"] / img_w, pr["maxH"] / img_h)
     w, h = round(img_w * scale), round(img_h * scale)
@@ -247,11 +247,10 @@ def build_clip_edl(job: Path, words: list[Word], silences=None) -> dict:
         silences = detect_silences(job / "podcast.mp4")
     fixes = load_fixes(job)
     words = merge_fixes(words, fixes)
-    fix = lambda t: t  # noqa: E731  (fixes are already applied)
-    parts_idx = select_parts(words, spec, fix)
+    parts_idx = select_parts(words, spec)
     spans, times = clip_spans(words, parts_idx, silences)
     order = [i for idx in parts_idx for i in idx if i in times]
-    kept = [Word(fix(words[i].text), words[i].start, words[i].end) for i in order]
+    kept = [Word(words[i].text, words[i].start, words[i].end) for i in order]
     ktimes = [times[i] for i in order]
     duration = round(max((s["outStart"] + s["srcEnd"] - s["srcStart"] for s in spans), default=0.0), 3)
     sc = scr.load_screens(job)

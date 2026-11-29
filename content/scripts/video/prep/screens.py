@@ -166,6 +166,8 @@ def _wrap(words: list[str], font: ImageFont.FreeTypeFont) -> list[str] | None:
 
 
 def fit_text_screen(small: list[str], big: str) -> dict:
+    if len(small) > 2:
+        raise PrepError(f"the text screen starting “{small[0]}” has too many small lines (at most 2)")
     small_font = ImageFont.truetype(str(SMALL_FONT), TEXT["smallSize"])
     for line in small:
         if small_font.getlength(line) * KEY["slack"] > KEY["maxWidth"]:
@@ -212,6 +214,10 @@ def caption_units(kept, times, key_phrases, fixes_fn, text_spans) -> list[dict]:
     for k, u in enumerate(raw):
         end = u.pop("_end")
         nxt = raw[k + 1]["outStart"] if k + 1 < len(raw) else None
-        u["outEnd"] = round(nxt if nxt is not None and nxt - end <= CAPTION_BRIDGE else end, 3)
+        out_end = nxt if nxt is not None and nxt - end <= CAPTION_BRIDGE else end
+        later = [a for a, _ in text_spans if a >= u["outStart"]]
+        if later:
+            out_end = min(out_end, min(later))
+        u["outEnd"] = round(out_end, 3)
         u["outStart"] = round(u["outStart"], 3)
     return raw

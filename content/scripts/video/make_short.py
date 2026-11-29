@@ -247,7 +247,9 @@ def matte_transparent(job: Path) -> None:
         index_path.write_text(json.dumps(index, indent=1), encoding="utf-8")
 
 
-def _stage_media(job: Path) -> None:
+def _stage_media(job: Path, kind: str = "ranking") -> None:
+    if kind in ("ranking", "transparent") and not (job / "shots").is_dir():
+        raise PrepError(f"The shots folder is missing in {job}. Put the screenshots in shots/.")
     if PUBLIC_JOB.exists():
         shutil.rmtree(PUBLIC_JOB)
     PUBLIC_JOB.mkdir(parents=True)
@@ -311,7 +313,9 @@ def render(job: Path, fmt: str | None = None) -> Path:
         step = "plan" if fmt in ("transparent", "clip") else "prep"
         raise PrepError(f"No edl.json in {job}. Run --step {step} first.")
     edl = json.loads(edl_path.read_text(encoding="utf-8"))
-    kind = fmt or edl.get("format")
+    kind = edl.get("format", "ranking")
+    if fmt and fmt != kind:
+        raise PrepError(f"this job's edit list is a {kind} short, not {fmt}.")
     if kind == "clip":
         _require_fresh_edl(job, _clip_inputs(job))
     elif kind == "transparent":
@@ -329,14 +333,14 @@ def render(job: Path, fmt: str | None = None) -> Path:
         fresh = (job / "matte" / name).exists() and rec and (rec["start"], rec["end"]) == (m["srcStart"], m["srcEnd"]) and rec.get("face") == _face_key(job)
         if not fresh:
             raise PrepError(f"Picture {p['picture']} needs its cut-out but the matte file is missing or out of date. Run --step matte.")
-    _stage_media(job)
+    _stage_media(job, kind)
     out_dir = job / "out"
     out_dir.mkdir(exist_ok=True)
     raw_render = out_dir / "render.mp4"
 
     started = time.monotonic()
     subprocess.run(
-        [_npx(), "remotion", "render", "src/index.ts", COMPOSITIONS[edl.get("format", "ranking")], str(raw_render),
+        [_npx(), "remotion", "render", "src/index.ts", COMPOSITIONS[kind], str(raw_render),
          f"--props={edl_path}"],
         cwd=VIDEO_DIR, check=True,
     )

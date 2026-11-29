@@ -416,3 +416,20 @@ def test_clip_edit_in_pictures_makes_edl_stale(tmp_path, monkeypatch, capsys):
     _newer(job / "pictures" / "p.png")
     assert make_short.main(["clip", str(job), "--step", "render"]) == 2
     assert "p.png" in capsys.readouterr().err
+
+
+def test_ranking_cli_on_clip_job_exits_2(tmp_path, capsys):
+    (tmp_path / "edl.json").write_text(json.dumps({"format": "clip"}))
+    assert make_short.main(["ranking", str(tmp_path), "--step", "render"]) == 2
+    assert "clip short, not ranking" in capsys.readouterr().err
+
+
+def test_ranking_render_without_shots_folder_exits_2(tmp_path, monkeypatch, capsys):
+    job = tmp_path / "job"
+    job.mkdir()
+    (job / "edl.json").write_text(json.dumps({"format": "ranking"}))
+    (job / "face.mp4").write_bytes(b"f")
+    monkeypatch.setattr(make_short, "PUBLIC_JOB", tmp_path / "public_job")
+    monkeypatch.setattr(make_short.subprocess, "run", _stop)
+    assert make_short.main(["ranking", str(job), "--step", "render"]) == 2
+    assert "shots folder" in capsys.readouterr().err

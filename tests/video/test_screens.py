@@ -187,3 +187,16 @@ def test_place_screens_uses_fixes_for_spoken_words():
     with pytest.raises(PrepError, match="world"):
         place_screens(w, times_of(w), screens, 3.0)
     place_screens(w, times_of(w), screens, 3.0, fixes_fn=lambda t: t.replace("Whirl", "world"))
+
+
+def test_caption_never_runs_past_next_text_screen():
+    w = words_from("a b c d")  # b runs 0.3-0.6
+    span_start = 0.5  # text screen starts while b is still being said
+    units = caption_units(w, times_of(w), [], lambda x: x, [(span_start, 1.5)])
+    b = next(u for u in units if u["text"] == "b")
+    assert b["outEnd"] <= span_start
+
+
+def test_text_screen_with_three_small_lines_stops():
+    with pytest.raises(PrepError, match="too many small lines"):
+        fit_text_screen(["one", "two", "three"], "nothing")
