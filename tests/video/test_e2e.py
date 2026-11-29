@@ -238,3 +238,79 @@ def test_e2e_transparent(tmp_path):
     shutil.copy2(final, T_KEEP_COPY)
     shutil.copy2(job / "edl.json", T_KEEP_COPY.with_suffix(".edl.json"))
     shutil.copy2(job / "words.json", T_KEEP_COPY.with_suffix(".words.json"))
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(sys.platform != "win32", reason="uses Windows SAPI speech")
+def test_e2e_clip(tmp_path):
+    from content.scripts.video.make_short import check_output
+    from content.scripts.video.prep.proof import make_offer_mock
+
+    job = tmp_path / "2026-11-29-e2e-clip"
+    (job / "pictures").mkdir(parents=True)
+    wav = tmp_path / "speech.wav"
+    _speak(wav)
+    source = tmp_path / "source.mp4"
+    subprocess.run(
+        ["ffmpeg", "-y", "-loglevel", "error",
+         "-f", "lavfi", "-i", "color=c=0x8a7f74:s=1920x1080:r=30",
+         "-i", str(wav), "-shortest", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
+         str(source)],
+        check=True)
+    dur = float(subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(source)],
+        capture_output=True, text=True, check=True).stdout)
+
+    # two parts, played in reversed order
+    (job / "clip.json").write_text(json.dumps({
+        "source": str(source),
+        "window": [0, round(dur, 2)],
+        "parts": [
+            {"from": "and this is", "to": "out of"},
+            {"from": "this is a", "to": "email"},
+        ],
+        "drop": [],
+    }), encoding="utf-8")
+    underline = make_offer_mock(job / "pictures" / "proof.png", "Your order is ready",
+                                ["Free shipping on this order", "Add one more item today"], "Add it now", 0)
+
+    def run(step):
+        return subprocess.run(
+            [sys.executable, str(MAKE_SHORT), "clip", str(job), "--step", step,
+             "--whisper-model", "base"],
+            cwd=REPO, capture_output=True, text=True)
+
+    r = run("prep")
+    assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-3000:]
+    (job / "screens.json").write_text(json.dumps({
+        "key": ["email"],
+        "screens": [
+            {"from": "and this is", "to": "out of", "show": "text",
+             "small": ["and"], "big": "this is"},
+            {"from": "out of", "to": "email", "show": "proof", "picture": "proof.png",
+             "underline": underline},
+        ],
+    }), encoding="utf-8")
+
+    result = run("all")
+    noise = ("Rendered ", "Encoded ", "Bundling ")
+    shown = chr(10).join(ln for ln in result.stdout.splitlines() if not ln.startswith(noise))
+    assert result.returncode == 0, shown[-4000:] + result.stderr[:3000]
+
+    final = job / "out" / f"{job.name}.mp4"
+    assert final.exists()
+    info = check_output(final)
+    assert (info["width"], info["height"]) == (1080, 1920)
+    assert info["fps"] == pytest.approx(30, abs=0.01)
+    assert -15 <= info["lufs"] <= -13
+
+    edl = json.loads((job / "edl.json").read_text(encoding="utf-8"))
+    text, proof = edl["screens"]
+    assert text["show"] == "text" and proof["show"] == "proof"
+    # a podcast frame: just after the text screen, before the proof screen
+    t = (text["outEnd"] + proof["outStart"]) / 2
+    assert proof["outStart"] - text["outEnd"] > 0.1
+    assert _frame_luma(final, t, "crop=1080:540:0:0") < 10
+    assert _frame_luma(final, t, "crop=1080:500:0:620") > 40
+    # during the text screen the video band is black
+    assert _frame_luma(final, (text["outStart"] + text["outEnd"]) / 2, "crop=1080:500:0:620") < 10
