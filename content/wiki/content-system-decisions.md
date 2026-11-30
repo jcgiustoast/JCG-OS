@@ -6,7 +6,7 @@ author: claude
 sources: [content/raw/research/max-wellcopy-2026-11/playbook.md, content/raw/research/max-wellcopy-2026-11/decisions.md]
 related: [content-strategy, max-wellcopy-playbook, pipeline]
 created: 2026-11-25
-updated: 2026-11-26
+updated: 2026-11-30
 confidence: high
 ---
 
@@ -48,7 +48,7 @@ Which topic runs when. `/week-plan` reads this before Notion. Dates fill in once
 
 | Topic | Ramp weeks | Starts Monday | Week A | Week B | Resource | Keyword |
 |---|---|---|---|---|---|---|
-| Subscriptions | 1–3 (ramp, no A/B) | (week 1) | – | – | eCom Subscription Checklist | CHECKLIST |
+| Subscriptions | 1–3 (ramp, no A/B) | 2026-11-30 | – | – | eCom Subscription Checklist | CHECKLIST |
 | Product pages | 4–5 | (week 4) | 4 (first YouTube video) | 5 (first Resource post) | Product page checklist | Juan picks |
 | Checkout | 6–7 | (week 6) | 6 | 7 | to build | – |
 | A/B testing | 8–9 | (week 8) | 8 | 9 | to build | – |
@@ -57,6 +57,7 @@ Which topic runs when. `/week-plan` reads this before Notion. Dates fill in once
 
 | Decision | Answer | Given by |
 |---|---|---|
+| Ramp week one starts | Monday 2026-11-30. Week 4 lands on Christmas week (21 Dec) and week 5's Resource Friday on 1 Jan: ask Juan run/move/skip in those Sunday plans, 2026-11-30 | Juan |
 | Hours by the end of month one | 27–37 a week, YouTube included. That is the most Juan can spend; the hours table in [[content-strategy]] counts every piece and says what drops first, 2026-11-26 | Juan |
 | When YouTube starts | Week four, following the playbook's ramp | Juan (follows from hours) |
 | How often YouTube | One long video every week from week four, so two per two-week topic (kept weekly over one-per-topic), 2026-11-26 | Juan |
