@@ -5,7 +5,7 @@ type: concept
 sources: []
 related: [subscription-lab, asteroi-blog-en, asteroi-blog-es, content-system-decisions, max-wellcopy-playbook]
 created: 2026-04-06
-updated: 2026-11-26
+updated: 2026-12-03
 confidence: high
 ---
 
@@ -74,123 +74,48 @@ From [[strategy]]:
 - Retention and growth strategy
 - Frameworks: Powered ICE, Marginal Contribution, Metric Tree, Growth Formula
 
-### Channels & Cadence (revised 2026-11-25, replaces the old X 3–5 / LinkedIn 1–2 table)
+### Channels & Cadence (Juan's plan, 2026-12-03, replaces weekly content v2)
 
-Personal brand in English on five platforms, following the method from [[max-wellcopy-playbook]] (his method, not his style; Juan's voice and topics). All answers: [[content-system-decisions]].
+Personal brand in English on five platforms. Built by Juan from Max's November calendar. All answers: [[content-system-decisions]], "Weekly system". Where another page or command disagrees with this section, this section wins.
 
-| Channel | Per week at full speed | What it's for |
+**The week**
+
+| Day | What goes out | Where |
 |---|---|---|
-| LinkedIn | 5 posts: checklist carousel, long post, "Pages worth stealing" carousel, framework carousel, a Resource post every other Friday (other Fridays a brand verdict or notes-list image) | Credibility with DTC founders; main source of email signups |
-| X (copied to Threads) | ~22 posts + ~2 auto-reposts a day of old winners (once the scheduler can) + 15 minutes a day of replies to other DTC accounts | Short opinionated takes; replies are how the account grows |
-| Instagram | 9 posts (4 videos, 3 carousels, the framework infographic, an old X image) + 1 story a day | Reach through rankings; the topic's comment keyword gets an automatic DM with its Resource |
-| TikTok | 4 videos (same files as the Reels) | Extra reach for almost no extra time |
-| YouTube | 1 long video a week from week 4 + 4 Shorts (same files as the Reels; Shorts are filmed on their own, never cut from the long video) | Brand studies and how-tos; feed each topic's Resource |
-| jcgiusto.com | 1 deep piece a month + the email signup page | Home of the email list |
-| ASTEROI blog | **PAUSED** | Until spring 2027 |
+| Mon | Short post 1. Every second week, the resource post with a keyword in capitals | LinkedIn, X, Instagram |
+| Tue | Personal story, Juan's face on Instagram | LinkedIn, X, Instagram |
+| Tue | Video of last week's Monday post | Instagram, TikTok, YouTube |
+| Wed | Short post 2 | LinkedIn, X, Instagram |
+| Thu | Fire tweet: a screenshot of a tweet with Juan's comment | LinkedIn, X, Instagram |
+| Thu | Video of last week's Wednesday post | Instagram, TikTok, YouTube |
+| Fri | Short post 3 | LinkedIn, X, Instagram |
+| Sat | Video of last week's Friday post | Instagram, TikTok, YouTube |
+| Sat, after the first month | One old idea in a new shape | LinkedIn, Instagram |
+| Sun | Long piece as a YouTube video and a newsletter, plus one X post about them | YouTube, email, X |
+| Daily | 1–2 simple tweets and 15 minutes of comments (after the first month, the second tweet is an old one or a line from an old piece) | X |
 
-**Where it leads.** Every piece points to the email list: a Resource behind a comment keyword, delivered through a signup page on jcgiusto.com. Each two-week topic has its own Resource, and every keyword sends it; the first is the eCom Subscription Checklist (keyword CHECKLIST). All Resources are listed on one resources page on jcgiusto.com. MentorPass calls are the only paid link. Mars Men may be named in posts (beliefs and methods only), never in bios — bios say "Head of eCommerce at a $100M subscription brand".
+**Posts a week:** first month: LinkedIn 5, X 14–21, Instagram 8. After it: LinkedIn 6, X 21, Instagram 9. Always TikTok 3, YouTube 3 shorts + 1 long video, 1 newsletter.
 
-**Weekly calendar (v2, 2026-11-26)** (Madrid times; every slot from 19:00 on goes through the scheduler, never by hand). Built on Max's way: a few cheap pieces Juan makes, each reused sideways on every channel. Full spec: `docs/superpowers/specs/2026-11-26-weekly-content-v2-design.md`.
+**What Juan makes each week:** 1 long piece, 3 new short ideas, 1 personal story, 1 fire tweet, 7 new simple tweets (more if he posts two new ones a day). Every second week one of the three short ideas is the resource.
 
-**01:00 posts belong to the night after the day they're listed under.** Monday's 01:00 goes out at 01:00 Madrid on Tuesday, which is 19:00 Monday in New York (Max's best X slot). Sunday's 01:00 goes out at 01:00 Madrid on Monday. In Notion, the Date is the real Madrid date and time (Tuesday 01:00 for Monday's).
+**Rules**
+- Three new short ideas every week, separate from the long piece, because each becomes a video the next week. Old ideas never replace one. In resource weeks it's two new ideas plus the resource.
+- Juan picks each short post's look per idea (carousel, or text with an image). No fixed number.
+- One of the week's three videos also goes on X, Juan's pick, the day after Instagram. X takes 2 min 20 s at most through the scheduler.
+- Sunday's X post is one lesson from the video, its thumbnail, and where to find the video and the newsletter, about an hour after the video. The full video and clips don't go on X.
+- The resource comes from Sunday's long video and is finished before that video goes out. Its page on jcgiusto.com asks for name and email. Keyword and automatic Instagram message are tested before Monday. No other post carries a keyword line.
+- Newsletter signup: a link in every bio and under every YouTube video, a mention in Sunday's X post, one spoken line in each long video. No signup line on LinkedIn posts.
+- Old pieces come back after the first month: a new shape after about four weeks; exact repeats, old tweets included, after 2–3 months.
+- The first week has no short videos. Holidays run as normal.
+- Not decided yet: start date, posting times.
 
-| Day | LinkedIn 19:55 | X | Instagram | TikTok + YouTube |
-|---|---|---|---|---|
-| Mon | Checklist carousel (from last week's notes list) | 13:00 video · 14:00 contrarian take · 16:00 last Thu's framework carousel as images + its infographic · 19:55 verdict or infographic · 01:00 notes list | 12:00 story · 13:00 video · 14:00 Mon's carousel | Short 17:00 · TikTok 01:00 |
-| Tue | Long post (photo or infographic) | 13:00 video · 17:00 "new video" post (from week 4) · 18:00 quote reaction (by hand) · 19:55 verdict or infographic | 12:00 story · 13:00 video | Short 17:00 · TikTok 01:00 · YouTube long 17:00 (from week 4) |
-| Wed | "Pages worth stealing" carousel (week's brand verdicts) | 14:00 Tue's long post as one long X post · 16:00 Wed carousel as images (cover + 3 best) · 18:00 quote reaction (by hand) · 19:55 verdict or infographic · 01:00 notes list | 12:00 story · 13:00 an old X image (4:5 frame) · 14:00 Wed's carousel | – |
-| Thu | Framework carousel | 13:00 video · 14:00 week B only: a clip under 2:20 of week A's YouTube video, with a link · 18:00 quote reaction (by hand) · 19:55 verdict or infographic | 12:00 story · 13:00 video · 14:00 Thu's framework carousel | Short 17:00 · TikTok 01:00 |
-| Fri | Resource post every other week (week B); other weeks a brand verdict or notes-list image | 13:00 video · 16:00 Mon's carousel as images (cover + 3 best) · 19:55 verdict or infographic · 01:00 notes list | 12:00 story · 13:00 video (week B: the keyword Reel) · 14:00 framework infographic | Short 17:00 · TikTok 01:00 |
-| Sat | – | – | 12:00 story | – |
-| Sun | – | 01:00 life-lesson list, only when Juan has added life lessons to Notion | 12:00 story | – |
-| Daily | – | 15 min replies (17:00–20:00, by hand) · ~2 auto-reposts of old winners (once the scheduler can) · Threads copy of every X post | one brand page as a story, daytime | – |
+**Where it leads.** The email list. MentorPass calls are the only paid link. Mars Men may be named in posts (beliefs and methods only), never in bios: "Head of eCommerce at a $100M subscription brand". ASTEROI blog stays paused. No hashtags.
 
-Totals: X ~22 + reposts (Max ~22) · LinkedIn 5 (Max 7) · Instagram 9 + stories (Max 13) · TikTok 4 · Shorts 4 · YouTube 1 long a week from week 4.
+**Kept from before:** Threads gets a copy of every X post. Carousels and infographics are 1080×1350. List carousels use the X-post look; framework carousels and infographics use the designed `/figma-post` look; notes lists use the notes template.
 
-Every carousel goes to Instagram the same day as LinkedIn, as Max does: Monday's on Monday, Wednesday's on Wednesday, Thursday's framework carousel on Thursday. The framework's summary infographic goes to Instagram on Friday.
+**Who writes what** (Juan, 2026-11-26). Juan writes the source of each piece: the long piece, the short ideas, the personal story, his comment on the fire tweet, the video bullets. Claude corrects a source one suggestion at a time and Juan says yes or no. Claude adapts the source into the other versions, using his sentences and adding no idea, example or number. Claude may recommend simple tweets from his Notion ideas. Adapted pieces are shown one at a time; nothing is posted or marked Ready without his yes.
 
-**The weekday X post at 19:55** is either a brand verdict (Juan writes 1–2 lines on a real brand's page) or a framework infographic (one part of a framework; Claude adapts the text from Juan's framework source, adding nothing, and Juan approves it). Juan picks the mix each Sunday; the first week he chose infographics Mon, Wed, Fri and verdicts Tue, Thu. The Sunday plan asks him; it never assumes he writes verdicts or notes lists.
-
-**Looks.** List carousels (Monday's checklist, Wednesday's "Pages worth stealing") look like X posts, built from the template in his Contenido Figma file (page "Template · Post look (X)", approved 2026-11-26). Framework carousels and every infographic use his designed `/figma-post` look. Notes lists use the notes template in his Contenido Figma file (page "Notes list template"): a copy of Max's iPhone Notes screenshot, white with no purple, in a tall X version and a 4:5 version for Instagram and LinkedIn. Juan writes every list's words; Claude only puts them in.
-
-**Shapes.** Carousels and infographics are 1080×1350 (4:5), the tallest shape the scheduler takes on Instagram. A notes list is taller than that, so on Instagram it uses the template's 4:5 version. X takes 4 images a post, so a carousel goes to X as the cover plus the 3 best slides. X takes video up to 2 min 20 s through the scheduler.
-
-**Stories.** From week 2, one brand page a day, so 7 a week: the week's verdict pages plus extra pages, or reuse the best ones on the other days. Week 1 has no Instagram, so no stories. Still to check: whether the scheduler can post Instagram stories. If it can't, Juan posts them by hand in the daytime.
-
-**Who writes what** (Juan, 2026-11-26). Juan writes the source of each piece: the long post, the long video script, a few bullets per short video, brand verdicts, notes lists; for the framework carousel, his article when one exists, else his bullets. Claude corrects a source one suggestion at a time (his sentence, the suggested one, why) and Juan says yes or no. Claude adapts the source into the smaller pieces (carousel slides, infographic text, short X posts, captions, YouTube descriptions), using his sentences and adding no idea, example or number that isn't in the source. Claude may recommend short X posts from his Notion ideas (the Monday take). Claude shows adapted pieces one at a time; nothing is posted or marked ready without Juan's yes. Bios: Claude suggests, Juan approves.
-
-**What Juan creates each week, and his hours** (one table; every ramp-week figure below is added up from it)
-
-| Piece | Count | His time (estimate) |
-|---|---|---|
-| Long LinkedIn post (life/career story or idea) | 1 | 1–1.5 h |
-| Verdict on a brand page (Claude finds + screenshots) | 0–5, Juan picks each week | ~6 min each |
-| Framework infographic for X (Claude adapts the text from his framework source) | the weekdays without a verdict | ~5 min each to approve |
-| Notes list, his own words in the Figma notes template | 0–3, Juan picks each week | ~20 min each |
-| Source for the framework carousel: his article when one exists, else his bullets; from week 4 his video script. He approves the slide text | 1 | ~1 h |
-| Short videos, one sitting: 3 one-page teardowns + 1 ranking/roundup (Juan writes a few bullets per video; Claude preps the pages); in week B one of the four is the keyword Reel | 4 (2 in ramp week 2) | ~4 h (~2.25 h for 2) |
-| Quote reactions on X, by hand | 3 | ~30 min |
-| X replies | 15 min/day | ~1.75 h |
-| Approving what Claude adapts from his sources, one piece at a time: captions, sister posts, the Monday and Wednesday carousels, the infographics, the long X post; plus the Monday take Claude recommends | every post | ~1.5 h in week 1, ~2 h in week 2, ~3 h from week 3 |
-| Resource post (week B Fridays) + setting up the automatic DM for the new keyword | 1 every other week | ~45 min |
-| A new Resource for a new topic (short checklist or Notion list) | 1 per topic, in its week A | 2–3 h |
-| Long YouTube video (every week from week 4, two per topic) | 1 | 10–18 h |
-| One-offs: automatic DM for CHECKLIST (week 2); verifying the YouTube channel by phone (week 3, before the first long video) | once | ~15 min each |
-
-Full speed: week A ~24.5–34.5 h, week B ~23.5–32.5 h. **27–37 h is the most Juan can spend.** Above 27 h, the Sunday plan warns; above 37 h, it drops pieces in this order until it fits: quote reactions → the ranking video → one notes list → a lighter YouTube video (screen-recorded tutorial instead of a brand study) → week B's YouTube video (week A's clip on X stays). Never dropped: the long post, the framework carousel, the Resource post, X replies. Juan can change the order. Estimates, to be checked in the Sunday review.
-
-**How each piece spreads**
-
-- Long post → LinkedIn Tue (+ photo or infographic) → one long single X post Wed 14:00 (no threads, like Max).
-- Brand verdict (as many as Juan picks) → X image the same day → Instagram story → best one LinkedIn image (Fri, non-Resource weeks) → all of them into Wednesday's carousel (Juan writes them all on Sunday, so Thursday's and Friday's exist by then; with fewer than 3, the plan asks him what Wednesday's carousel does) → Instagram Wed → X images Wed (cover + 3 best).
-- Framework infographic (the weekdays without a verdict) → X image at 19:55, one part of a framework each, on the topic, best from the framework of Thursday's carousel so they lead into it → later an X image on Instagram (4:5).
-- Notes list (as many as Juan picks, up to 3) → X image → one expanded into next Monday's checklist carousel → Instagram the same day → X images Fri (cover + 3 best).
-- Framework (×1) → Thursday carousel (Figma, /figma-post), on the cycle's topic; from week 4 it comes from that week's Tuesday video → LinkedIn + Instagram Thu → one summary infographic → Instagram Fri + X next Mon (with the carousel images). Last slide: "Comment [KEYWORD]" for the topic's Resource.
-- Video (×4) → same file to Reel, TikTok, Short, X; caption per platform.
-- Long YouTube video (week 4+) → Tue 17:00 + X "new video" post → its main framework becomes Thursday's carousel → in week B, a clip under 2:20 of week A's video goes on X with a link (Thu 14:00). No cut-downs to Shorts: Shorts are filmed on their own.
-- Quote reactions → X only, by hand, Tue/Wed/Thu 18:00.
-- From Notion ideas → Claude recommends Monday's contrarian take (it may be off the cycle's topic, as long as it's one of Juan's approved topics); Juan approves or rewrites it. The Sunday life-lesson list is built only from the life lessons Juan added to Notion, in his words (none added, Sunday is skipped).
-- Free copies → Threads (every X post); X images to Instagram weeks later (in a 4:5 frame); old X winners auto-repost.
-
-**Two-week topic cycle**
-
-One topic every two weeks, from week 4. Everything in those two weeks is about it, and every keyword sends that topic's Resource on jcgiusto.com (name + email). YouTube is weekly, so each topic gets two long videos, one per week. Which topic runs now, when it started and its keywords: the "Topic cycle" table in [[content-system-decisions]].
-
-| | Week A | Week B |
-|---|---|---|
-| Anchor | Tue: long YouTube video on the topic + X "new video" post | Tue: a second long YouTube video on the same topic + X "new video" post; Thu: a clip under 2:20 of week A's video on X, with a link |
-| Long post | Tue LinkedIn: the topic's idea (infographic) or a personal story tied to it | Tue LinkedIn: the other kind |
-| Carousels (every week) | Mon checklist carousel · Wed "Pages worth stealing" carousel · Thu framework carousel from that week's video. Each the same day on LinkedIn + Instagram; last slide "Comment [KEYWORD]" | Same three |
-| Brand verdicts + notes lists | On the topic (subscription weeks → subscribe boxes; checkout weeks → checkouts) | Same |
-| Short videos | Teardowns of pages on the topic; ranking on the topic once a month | Same; Friday's video is the keyword Reel (one of the four, not a fifth), ending "Comment [NEW KEYWORD]" |
-| Resource | Keyword on every carousel and in every Instagram caption. Juan builds the topic's new Resource this week if it doesn't exist | Fri: the Resource post on LinkedIn + the keyword Reel with a new keyword for the same Resource; its automatic DM is set up before Friday |
-
-Resources:
-- A resources hub page on jcgiusto.com listing every Resource, linked from every bio, every YouTube description and LinkedIn Featured. Video description order: the topic's Resource → the hub → a MentorPass call → the next video. Pinned comment: the topic's Resource. Every video ends naming the next one.
-- Today there is one Resource: the eCom Subscription Checklist (keyword CHECKLIST). A new topic needs a new Resource: a short checklist or Notion list, not a 40-page guide. About 2–3 hours of Juan's time, once per topic. When no new one is ready, the cycle reuses an existing Resource.
-
-First four topics (proposal, Juan picks):
-- Weeks 1–3: Subscriptions, while the ramp runs. Resource: the existing Subscription Checklist (CHECKLIST). No video yet, no Resource post. The long post is an idea in week 1, a story in week 2, an idea in week 3.
-- Holidays: week 4 (the first YouTube video) can land on Christmas week, and a Resource Friday on 1 January. When a week holds 24 Dec–1 Jan or a public holiday, the Sunday plan asks Juan whether to run, move or skip it; moving it moves the later topic dates too.
-- Weeks 4–5: Product pages. Week 4 is its week A, with the first YouTube video (e.g. a study of famous brands' product pages, outside men's health). New Resource: a product page checklist. **Task: Juan builds the product page checklist during week 4, ready before week 5's Friday (its Resource Friday).**
-- Weeks 6–7: Checkout.
-- Weeks 8–9: A/B testing (a yearly setup tutorial on YouTube).
-
-Before each topic starts, Juan gives one YouTube idea per week of it (two per topic); the framework carousel for that week is picked from the same idea.
-
-**First five weeks** (hours added up from the table above)
-
-| Week | What runs | Hours |
-|---|---|---|
-| 1 | LinkedIn: Mon checklist carousel, Tue long post, Thu framework carousel. X: weekday verdict or infographic, notes lists, quote reactions, contrarian take, the long X post, carousel images, Sunday list (if lessons). No Instagram, so no stories | ~7.25–7.75 |
-| 2 | + 2 videos (Mon, Fri), Instagram carousels + stories, Wednesday carousel, keyword auto-DM for CHECKLIST | ~10.25–10.75 |
-| 3 | Everything except YouTube and the Resource post: 4 videos, LinkedIn 5. Verify the YouTube channel by phone | ~13–13.5 |
-| 4 | + YouTube long (product pages, week A), the new product page checklist, first format-cut review | ~24.5–34.5 |
-| 5 | Full calendar: + first Resource post and keyword Reel (product pages, week B), then every other Friday | ~23.5–32.5 |
-
-The daily auto-reposts of old X winners start only once it's confirmed the scheduler can re-post old posts.
-
-**First-ever week.** Some pieces lean on last week. In week 1 they don't exist yet, so: Monday's checklist carousel comes from the Resource (the Subscription Checklist's strongest items) instead of last week's notes list; Monday's X images of last Thursday's framework are skipped; week 1's Thursday carousel still gets its summary infographic, which first posts on week 2's Monday (X, 16:00); Instagram's old X image starts once an X image is at least a week old; week B's clip of week A's video starts in week 5.
+**Hours:** about 22–33 a week (rough estimate; up to 18 are the long video). 37 is the most Juan can spend.
 
 ### Content That Converts (What Actually Drives ASTEROI Revenue)
 1. **Specificity posts:** "We tested 47 subscription offers..." — shows depth no generalist has
@@ -285,3 +210,4 @@ Juan has 37+ published articles across three properties. These are a foundation,
 - **2026-11-26:** Fixes from a second dry run, Juan's calls: the weekday X post is a verdict or a framework infographic, Juan picks the mix each week (verdicts and notes lists are never assumed); notes lists use a Figma copy of Max's iPhone Notes look, Juan writes the words; list carousels look like X posts, framework carousels and infographics keep his designed look; long post order in weeks 1–3; holiday rule; week 1 has no stories and still makes its summary infographic; week 1 hours 6.75–7.25; ROAS example replaced.
 - **2026-11-26:** "Looks" now names the X-post carousel template (page "Template · Post look (X)" in Contenido), approved by Juan.
 - **2026-11-26:** Juan writes, Claude corrects and adapts (Juan's call): new "Who writes what" paragraph; Claude no longer drafts the infographics, the carousel, the take or the Sunday list; Juan writes bullets for each short video; hours table and the first five weeks raised by the bullets (~30 min) and one-at-a-time approving (~1 h at full speed).
+- **2026-12-03:** Weekly content v2 replaced by Juan's own weekly system (long piece Sunday, three short posts that become videos the next week, personal story, fire tweet, daily tweets, resource every second Monday). The topic cycle, the ramp, the long-post/verdict/notes-list quotas and the daily story are not part of it. Approved by Juan.

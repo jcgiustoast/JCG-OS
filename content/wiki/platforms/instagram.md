@@ -6,7 +6,7 @@ author: claude
 sources: [content/raw/research/max-wellcopy-2026-11/instagram/findings.md, content/raw/research/max-wellcopy-2026-11/playbook.md]
 related: [content-strategy, content-system-decisions, max-wellcopy-playbook, linkedin, tiktok, youtube, hooks, repurpose, brand-voice, founders]
 created: 2026-11-25
-updated: 2026-11-25
+updated: 2026-12-03
 confidence: medium
 ---
 
@@ -45,6 +45,8 @@ Examples:
 | Free guide | Ranking that ends with "comment AUDIT" | Friday Reel |
 
 ## Weekly volume and slots (ET / Madrid, all scheduled in advance)
+
+**Replaced 2026-12-03:** the week now lives in [[content-strategy]], "Channels & Cadence". The volume and slots below, and any AUDIT keyword or Friday guide on this page, are the old plan.
 
 3 Reels, 2 carousels, 1 story a day.
 

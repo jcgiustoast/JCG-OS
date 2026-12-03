@@ -6,7 +6,7 @@ author: claude
 sources: [content/raw/research/max-wellcopy-2026-11/youtube/findings.md, content/raw/research/max-wellcopy-2026-11/playbook.md]
 related: [content-strategy, content-system-decisions, max-wellcopy-playbook, instagram, tiktok, linkedin, hooks, repurpose, brand-voice, founders]
 created: 2026-11-25
-updated: 2026-11-25
+updated: 2026-12-03
 confidence: medium
 ---
 
@@ -47,6 +47,8 @@ Examples:
 Shorts: the same vertical video as the Reel and the TikTok. Rankings and "pages worth stealing".
 
 ## Weekly volume and slots (ET / Madrid, all scheduled in advance)
+
+**Replaced 2026-12-03:** the week now lives in [[content-strategy]], "Channels & Cadence". The volume and slots below, and any AUDIT keyword or Friday guide on this page, are the old plan.
 
 1 long video a week from week 4. 3 Shorts a week (2 in week 2, 3 from week 3).
 

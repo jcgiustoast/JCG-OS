@@ -6,7 +6,7 @@ author: claude
 sources: [content/raw/research/max-wellcopy-2026-11/tiktok/findings.md, content/raw/research/max-wellcopy-2026-11/playbook.md]
 related: [content-strategy, content-system-decisions, max-wellcopy-playbook, instagram, youtube, hooks, repurpose, brand-voice, founders]
 created: 2026-11-25
-updated: 2026-11-25
+updated: 2026-12-03
 confidence: medium
 ---
 
@@ -44,6 +44,8 @@ Examples:
 Same three videos as Instagram. Nothing made only for TikTok.
 
 ## Weekly volume and slots (ET / Madrid, all scheduled in advance)
+
+**Replaced 2026-12-03:** the week now lives in [[content-strategy]], "Channels & Cadence". The volume and slots below, and any AUDIT keyword or Friday guide on this page, are the old plan.
 
 3 videos a week (2 in week 2, 3 from week 3).
 
