@@ -34,17 +34,18 @@ Today is {{date}}. "Last week" = the most recent Monday-to-Sunday week that has 
 3. **Show the numbers** as one table (post, platform, format, age, views, comments, saves, follows). Ask: `Write these to Notion?` On yes, update Views, Comments, Saves, Follows on each row. Signups stay empty until the email tool reports them.
 4. **Compare.** Two short tables: by format and by platform. Each shows posts, average views, average saves, average comments, average follows per post. Below them, three plain sentences on what stands out. Say when a group has only one or two posts, since that's too few to judge.
 5. **Best and worst.** The three best and three worst posts by saves + comments + follows (views break ties). One line each on why you think so (hook, format, slot, topic).
-6. **Winners to bring back.** Propose a "Can come back on" date for each top post, following `content/wiki/engine/repurpose.md` (winners come back):
-   - X: top 10% of X posts by likes + bookmarks (at least the best one) → Date + 10 weeks, word for word.
-   - LinkedIn: strong posts → Date + 3 months, new first line or rebuilt as a carousel.
-   - Short videos: best video of the month → Date + 3 months.
-   - YouTube long videos never come back as reposts.
+6. **Winners to bring back.** Propose a "Can come back on" date for each top post, following the weekly system (a new shape after about four weeks; exact repeats after 2–3 months; where they differ from `repurpose.md`, this wins):
+   - X: top 10% of X posts by likes + bookmarks (at least the best one) → Date + 10 weeks, word for word, as a second daily tweet.
+   - LinkedIn: strong posts → Date + 4 weeks in a new shape, for the Saturday slot (LinkedIn + Instagram).
+   - Short videos: best video of the month → Date + 3 months. The week has no slot for a repeated video, so ask Juan where it would go.
+   - YouTube long videos never come back as reposts; a strong one can become a Saturday carousel or text post after 4 weeks.
+   - Nothing comes back before the first month is over, and nothing replaces a new short post.
    Write the dates after Juan's yes.
-7. **Cut a format (week four, then every fourth week).** Work out the ramp week from "Ramp week one starts" in `content/wiki/content-system-decisions.md`. In week 4, 8, 12 and so on, propose the ONE weakest format to cut. "Weakest" means the fewest saves + comments + follows per hour, using the time per format in `content/wiki/engine/content-types.md`. Look at the last four weeks, not just this one. Give the numbers and one sentence of reasoning. Juan decides. Changing the calendar is a separate edit he approves.
+7. **Cut a format (week four, then every fourth week).** Count weeks from the start date in the "Weekly system" table of `content/wiki/content-system-decisions.md`; the old "Ramp week one starts" row doesn't count. No start date there → say so and skip this step. In week 4, 8, 12 and so on, propose the ONE weakest format or look (fewest saves + comments + follows per hour of Juan's time, over the last four weeks; ask him the hours if unknown). Give the numbers and one sentence of reasoning. Never propose dropping the three new short posts, since they feed the next week's videos: propose a different look for them. Juan decides. Changing the week is a separate edit he approves.
 8. **Log entry.** Draft:
 
    ```
-   ## [YYYY-MM-DD] session | Weekly review — week N   (if "Ramp week one starts" isn't set yet, use the dates: "week of DD Mon")
+   ## [YYYY-MM-DD] session | Weekly review — week N   (if the start date isn't set yet, use the dates: "week of DD Mon")
    - Posts: <count> across <platforms>
    - Best: <post> — <why>
    - Worst: <post> — <why>

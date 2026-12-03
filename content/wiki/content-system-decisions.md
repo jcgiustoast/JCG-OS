@@ -77,7 +77,7 @@ Which topic runs when. `/week-plan` reads this before Notion. Dates fill in once
 
 | Decision | Answer | Given by |
 |---|---|---|
-| Ramp week one starts | (The ramp is REPLACED 2026-12-03; only /week-review still counts weeks from this.) Monday 2026-11-30. Week 4 lands on Christmas week (21 Dec) and week 5's Resource Friday on 1 Jan: ask Juan run/move/skip in those Sunday plans, 2026-11-30 | Juan |
+| Ramp week one starts | (REPLACED 2026-12-03; nothing counts from this any more. The new start date goes in "Weekly system".) Monday 2026-11-30. Week 4 lands on Christmas week (21 Dec) and week 5's Resource Friday on 1 Jan: ask Juan run/move/skip in those Sunday plans, 2026-11-30 | Juan |
 | Hours by the end of month one — REPLACED 2026-12-03 | 27–37 a week, YouTube included. That is the most Juan can spend; the hours table in [[content-strategy]] counts every piece and says what drops first, 2026-11-26 | Juan |
 | When YouTube starts — REPLACED 2026-12-03 | Week four, following the playbook's ramp | Juan (follows from hours) |
 | How often YouTube — REPLACED 2026-12-03 | One long video every week from week four, so two per two-week topic (kept weekly over one-per-topic), 2026-11-26 | Juan |
