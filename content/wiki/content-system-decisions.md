@@ -40,7 +40,8 @@ The week and its rules: "Channels & Cadence" in [[content-strategy]].
 | Old pieces after the first month | Second daily tweet, plus one Saturday post on LinkedIn and Instagram. Never in place of a short post | Juan |
 | Holidays | Run as normal | Juan |
 | Additions approved with the whole plan | New shape after ~4 weeks, exact repeats 2–3 months; Sunday post shape; resource page asks name and email; no short videos in week one; resource weeks have two new ideas plus the resource | Claude proposed, Juan approved |
-| Not decided | Start date, posting times | – |
+| Start date | Monday 2026-12-07, first long piece Sunday 2026-12-20 (dates from his Notion calendar) | Juan |
+| Not decided | Posting times, Monday of the first resource post | – |
 
 ## Lead magnets
 

@@ -107,7 +107,7 @@ Personal brand in English on five platforms. Built by Juan from Max's November c
 - Newsletter signup: a link in every bio and under every YouTube video, a mention in Sunday's X post, one spoken line in each long video. No signup line on LinkedIn posts.
 - Old pieces come back after the first month: a new shape after about four weeks; exact repeats, old tweets included, after 2–3 months.
 - The first week has no short videos. Holidays run as normal.
-- Not decided yet: start date, posting times.
+- Starts Monday 2026-12-07; first long piece Sunday 2026-12-20. Not decided yet: posting times, Monday of the first resource post.
 
 **Where it leads.** The email list. MentorPass calls are the only paid link. Mars Men may be named in posts (beliefs and methods only), never in bios: "Head of eCommerce at a $100M subscription brand". ASTEROI blog stays paused. No hashtags.
 
