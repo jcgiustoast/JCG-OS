@@ -181,6 +181,7 @@ export function createEditor(mount, {
       view.focus();
       return ran;
     },
+    focus: () => view.focus(),
     destroy: () => view.destroy(),
   };
 }

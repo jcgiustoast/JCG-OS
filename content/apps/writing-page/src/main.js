@@ -1,1 +1,3 @@
-document.getElementById('app').textContent = 'Loading…';
+import { startApp } from './ui/app.js';
+
+startApp({ root: document.getElementById('app') });
