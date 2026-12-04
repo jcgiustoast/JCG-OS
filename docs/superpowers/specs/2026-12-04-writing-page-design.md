@@ -2,7 +2,7 @@
 title: Writing page — a quiet place to write, with Hemingway-style marks tuned to Juan
 created: 2026-12-04
 updated: 2026-12-04
-status: draft, awaiting Juan's approval
+status: approved by Juan 2026-12-04
 ---
 
 # Writing page — design
