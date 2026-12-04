@@ -1,0 +1,145 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { VOICE_RULES } from '../src/voice/voiceRules.js';
+import {
+  buildVoicePrompt, parseVoiceResult, anchorVoiceMarks, runVoiceCheck,
+} from '../src/voice/voiceCheck.js';
+
+const item = (sentence, phrase = 'cheap', why = 'Too balanced.', suggestion = 'Say it plainly.') => ({
+  sentence, phrase, why, suggestion,
+});
+
+test('prompt contains draft, voice rules and the never-flag list', () => {
+  const draft = '# Title\n\nConversion Rate is having a bad reputation lately.';
+  const p = buildVoicePrompt(draft);
+  assert.ok(p.includes(draft));
+  assert.ok(p.includes(VOICE_RULES));
+  for (const s of ['fragments', 'Plus,', 'Also,', 'So,', 'Meaning,', 'Sure,', 'ellipsis', 'parenthe', 'Conversion Rate', 'these type of']) {
+    assert.ok(VOICE_RULES.includes(s), `never-flag list mentions ${s}`);
+  }
+  for (const s of ['not X but Y', 'closer', 'symmetrical', 'consulting']) {
+    assert.ok(VOICE_RULES.includes(s), `flag list mentions ${s}`);
+  }
+  assert.match(p, /JSON array/);
+  assert.match(p, /\[\]/);
+  assert.match(p, /8/);
+});
+
+test('drops marks whose sentence is not in the doc', () => {
+  const blocks = ['It is fast, not slow.', 'Second block here.'];
+  const r = parseVoiceResult([item('It is fast, not slow.', 'not slow'), item('A sentence Claude made up.')], blocks);
+  assert.equal(r.ok, true);
+  assert.equal(r.marks.length, 1);
+  assert.equal(r.marks[0].sentence, 'It is fast, not slow.');
+});
+
+test('invalid json returns error result', () => {
+  const r = parseVoiceResult('oops', ['Anything.']);
+  assert.equal(r.ok, false);
+  assert.equal(typeof r.message, 'string');
+  assert.ok(r.message.length > 0);
+  for (const junk of [null, undefined, 42, { nothing: 'here' }, '{"marks": 3}']) {
+    assert.equal(parseVoiceResult(junk, ['x']).ok, false);
+  }
+});
+
+test('accepts a JSON string, a wrapped array and an empty array', () => {
+  const blocks = ['It is fast, not slow.'];
+  const arr = [item('It is fast, not slow.', 'not slow')];
+  assert.equal(parseVoiceResult(JSON.stringify(arr), blocks).marks.length, 1);
+  assert.equal(parseVoiceResult({ marks: arr }, blocks).marks.length, 1);
+  assert.equal(parseVoiceResult(JSON.stringify({ items: arr }), blocks).marks.length, 1);
+  assert.deepEqual(parseVoiceResult([], blocks), { ok: true, marks: [] });
+});
+
+test('drops items missing fields and caps at 8', () => {
+  const s = 'It is fast, not slow.';
+  const r = parseVoiceResult([
+    { sentence: s, phrase: 'x', why: 'w' }, // no suggestion
+    { sentence: s, phrase: 'x', why: 5, suggestion: 's' },
+    'just a string',
+    null,
+    ...Array.from({ length: 12 }, () => item(s, 'not slow')),
+  ], [s]);
+  assert.equal(r.ok, true);
+  assert.equal(r.marks.length, 8);
+  assert.deepEqual(Object.keys(r.marks[0]).sort(), ['phrase', 'sentence', 'suggestion', 'why']);
+});
+
+test('sentence matches after normalize and without markdown symbols', () => {
+  const blocks = ['It’s cheap and fast.', 'A list item that is really good.'];
+  const r = parseVoiceResult([
+    item("It's cheap and fast."),
+    item('- A list item that is **really** good.', 'really good'),
+  ], blocks);
+  assert.equal(r.marks.length, 2);
+  assert.equal(r.marks[1].sentence, 'A list item that is really good.');
+});
+
+test('anchor finds phrase range in the original text', () => {
+  const block = 'Intro here. It’s fast, not slow. End.';
+  const [m] = anchorVoiceMarks([item("It's fast, not slow.", 'not slow')], block);
+  assert.equal(m.type, 'voice');
+  assert.equal(block.slice(m.start, m.end), 'not slow');
+  assert.equal(m.text, 'not slow');
+  assert.equal(m.sentence, "It's fast, not slow.");
+  assert.equal(m.why, 'Too balanced.');
+  assert.equal(m.suggestion, 'Say it plainly.');
+});
+
+test('anchor falls back to the whole sentence when the phrase is gone', () => {
+  const block = 'Intro. It is fast, not slow.';
+  const [m] = anchorVoiceMarks([item('It is fast, not slow.', 'quick and cheap')], block);
+  assert.equal(block.slice(m.start, m.end), 'It is fast, not slow.');
+});
+
+test('anchor on edited sentence gives nothing', () => {
+  const marks = anchorVoiceMarks([item('It is fast, not slow.', 'not slow')], 'It is fast, and I mean fast.');
+  assert.deepEqual(marks, []);
+});
+
+const fakeSample = (impl) => {
+  const calls = [];
+  return { calls, json: async (...args) => { calls.push(args); return impl(...args); } };
+};
+
+test('runVoiceCheck maps rate_limited to the busy message, called exactly once', async () => {
+  const sample = fakeSample(() => { throw { code: 'rate_limited', message: 'slow down' }; });
+  const ctrl = new AbortController();
+  const r = await runVoiceCheck(sample, 'It is fast, not slow.', ['It is fast, not slow.'], ctrl.signal);
+  assert.deepEqual(r, { ok: false, message: 'Claude is busy. Try again in a minute.' });
+  assert.equal(sample.calls.length, 1);
+  const [prompt, opts] = sample.calls[0];
+  assert.equal(prompt, buildVoicePrompt('It is fast, not slow.'));
+  assert.deepEqual(opts, { modelTier: 'default', signal: ctrl.signal, cache: false });
+});
+
+test('runVoiceCheck maps not_granted and other errors', async () => {
+  const off = await runVoiceCheck(fakeSample(() => { throw { code: 'not_granted', message: '' }; }), 'x', ['x']);
+  assert.deepEqual(off, { ok: false, message: 'Voice check is turned off for this page.' });
+  const other = await runVoiceCheck(fakeSample(() => { throw new Error('boom'); }), 'x', ['x']);
+  assert.deepEqual(other, { ok: false, message: "Couldn't check right now." });
+});
+
+test('runVoiceCheck returns parsed marks on success', async () => {
+  const s = 'It is fast, not slow.';
+  const sample = fakeSample(() => ({ marks: [item(s, 'not slow'), item('Not in the draft.')] }));
+  const r = await runVoiceCheck(sample, s, [s]);
+  assert.equal(r.ok, true);
+  assert.equal(r.marks.length, 1);
+  assert.equal(sample.calls.length, 1);
+});
+
+test('runVoiceCheck is quiet when aborted', async () => {
+  const ctrl = new AbortController();
+  const sample = fakeSample(() => {
+    ctrl.abort();
+    const e = new Error('aborted');
+    e.name = 'AbortError';
+    throw e;
+  });
+  const r = await runVoiceCheck(sample, 'x', ['x'], ctrl.signal);
+  assert.equal(r.ok, false);
+  assert.equal(r.message, '');
+  assert.equal(sample.calls.length, 1);
+});
