@@ -1,6 +1,6 @@
 // ProseMirror JSON -> Markdown for "Copy for Notion". No editor needed.
 
-const escapeText = (s) => s.replace(/[\*_`]/g, '\$&');
+const escapeText = (s) => s.replace(/[\\*_`]/g, '\\$&');
 
 // Escape block markers at the start of a line (after hard breaks too).
 function escapeLineStarts(s) {
@@ -8,9 +8,9 @@ function escapeLineStarts(s) {
     .split('\n')
     .map((line) =>
       line
-        .replace(/^(\s*)(#{1,6})(\s)/, '$1\$2$3')
-        .replace(/^(\s*)([-+])(\s)/, '$1\$2$3')
-        .replace(/^(\s*)(\d+)\.(\s)/, '$1$2\.$3')
+        .replace(/^(\s*)(#{1,6})(\s)/, '$1\\$2$3')
+        .replace(/^(\s*)([-+])(\s)/, '$1\\$2$3')
+        .replace(/^(\s*)(\d+)\.(\s)/, '$1$2\\.$3')
     )
     .join('\n');
 }
@@ -43,9 +43,9 @@ function renderList(node) {
       const marker = ordered ? `${start + i}. ` : '- ';
       const blocks = (item.content ?? []).map(renderBlock).filter((b) => b !== '');
       const [first = '', ...rest] = blocks;
-      // Keep the first line on the marker; everything after it is indented 2 spaces.
+      // First line sits on the marker; continuation lines indent by the marker width.
       const body = [first, ...rest].join('\n');
-      return marker + indent(body, '  ').replace(/^ {2}/, '');
+      return marker + indent(body, ' '.repeat(marker.length)).slice(marker.length);
     })
     .join('\n');
 }

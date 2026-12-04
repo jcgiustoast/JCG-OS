@@ -37,14 +37,14 @@ test('bullet list and nested bullet with 2-space indent', () => {
 });
 
 test('asterisk is escaped', () => {
-  assert.equal(toMarkdown(doc(p(t('2 * 3 = 6')))), '2 \* 3 = 6');
+  assert.equal(toMarkdown(doc(p(t('2 * 3 = 6')))), '2 \\* 3 = 6');
 });
 
 test('underscore and line-start markers are escaped', () => {
-  assert.equal(toMarkdown(doc(p(t('snake_case')))), 'snake\_case');
-  assert.equal(toMarkdown(doc(p(t('# not a heading')))), '\# not a heading');
-  assert.equal(toMarkdown(doc(p(t('- not a list')))), '\- not a list');
-  assert.equal(toMarkdown(doc(p(t('1. not a list')))), '1\. not a list');
+  assert.equal(toMarkdown(doc(p(t('snake_case')))), 'snake\\_case');
+  assert.equal(toMarkdown(doc(p(t('# not a heading')))), '\\# not a heading');
+  assert.equal(toMarkdown(doc(p(t('- not a list')))), '\\- not a list');
+  assert.equal(toMarkdown(doc(p(t('1. not a list')))), '1\\. not a list');
 });
 
 test('hard break becomes two spaces + newline', () => {
@@ -62,4 +62,17 @@ test('bold and italic together', () => {
 test('no trailing blank line', () => {
   assert.ok(!toMarkdown(doc(p(t('a')), p(t('b')))).endsWith('\n'));
   assert.equal(toMarkdown(doc(p(t('a')), p(t('b')))), 'a\n\nb');
+});
+
+test('ordered item nests with 3-space indent, bullet with 2', () => {
+  const d = doc(ol(1, li(p(t('one')), ul(li(p(t('inner'))))), li(p(t('two')))));
+  assert.equal(toMarkdown(d), '1. one\n   - inner\n2. two');
+  const b = doc(ul(li(p(t('one')), ol(1, li(p(t('inner')))))));
+  assert.equal(toMarkdown(b), '- one\n  1. inner');
+});
+
+test('normal prose stays unescaped', () => {
+  assert.equal(toMarkdown(doc(p(t('(see 2.5x)')))), '(see 2.5x)');
+  assert.equal(toMarkdown(doc(p(t('wait... really — yes')))), 'wait... really — yes');
+  assert.equal(toMarkdown(doc(p(t('so 1. then 2. done')))), 'so 1. then 2. done');
 });
