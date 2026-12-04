@@ -70,6 +70,35 @@ test('null sides are handled', () => {
   assert.deepEqual(merge(null, null), { keep: null, conflictCopy: null });
 });
 
+test('db that went backwards (older write landed late) keeps the remote as a conflict copy', () => {
+  const local = draft({ updatedAt: 3000, syncedAt: 3000, doc: docOf(para('computer')) });
+  const remote = draft({ updatedAt: 2500, baseUpdatedAt: 1000, doc: docOf(para('phone')) });
+  const r = merge(local, remote, { newId: () => 'd-copy' });
+  assert.equal(r.keep, local);
+  assert.deepEqual(r.conflictCopy.doc, remote.doc);
+  assert.equal('baseUpdatedAt' in r.conflictCopy, false);
+});
+
+test('remote written without seeing our version keeps ours as a conflict copy', () => {
+  const local = draft({ updatedAt: 2000, syncedAt: 2000, doc: docOf(para('ours')) });
+  const remote = draft({ updatedAt: 3000, baseUpdatedAt: 1000, doc: docOf(para('theirs')) });
+  const r = merge(local, remote);
+  assert.equal(r.keep, remote);
+  assert.deepEqual(r.conflictCopy.doc, local.doc);
+});
+
+test('remote based on our version is a plain update', () => {
+  const local = draft({ updatedAt: 2000, syncedAt: 2000, doc: docOf(para('ours')) });
+  const remote = draft({ updatedAt: 3000, baseUpdatedAt: 2000, doc: docOf(para('theirs')) });
+  assert.deepEqual(merge(local, remote), { keep: remote, conflictCopy: null });
+});
+
+test('exact updatedAt tie with different docs picks the same winner on both devices', () => {
+  const a = draft({ updatedAt: 500, syncedAt: 100, doc: docOf(para('aaa')) });
+  const b = draft({ updatedAt: 500, syncedAt: 100, doc: docOf(para('bbb')) });
+  assert.deepEqual(merge(a, b).keep.doc, merge(b, a).keep.doc);
+});
+
 test('purgeTrash keeps 29-day-old trash and purges 31-day-old trash', () => {
   const now = 100 * DAY;
   const drafts = [

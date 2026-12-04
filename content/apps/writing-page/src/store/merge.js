@@ -45,27 +45,41 @@ export function titleOf(doc) {
   return 'Untitled';
 }
 
-function sameDoc(a, b) {
+export function sameDoc(a, b) {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
 /**
  * Merge the local and remote copy of one draft.
- * Newer updatedAt wins (tie → local). If both changed since local.syncedAt and
- * the docs differ, the loser is returned as a conflict copy with a new id.
+ * Newer updatedAt wins; an exact tie with different docs is broken the same way
+ * on every device (larger doc JSON wins), otherwise a tie keeps local.
+ * Conflict (docs differ and the remote moved away from local.syncedAt) when:
+ *  - both changed since local.syncedAt, or
+ *  - the db went backwards (remote older than local.syncedAt: an older write landed late), or
+ *  - the remote was written without seeing local.syncedAt (remote.baseUpdatedAt older than it).
+ * The loser is then returned as a conflict copy with a new id.
  */
 export function merge(local, remote, { newId = () => newDraftId() } = {}) {
   if (!local || !remote) return { keep: local || remote || null, conflictCopy: null };
 
-  const remoteWins = remote.updatedAt > local.updatedAt;
+  const docsDiffer = !sameDoc(local.doc, remote.doc);
+  const remoteWins = remote.updatedAt > local.updatedAt
+    || (remote.updatedAt === local.updatedAt && docsDiffer
+      && JSON.stringify(remote.doc) > JSON.stringify(local.doc));
   const keep = remoteWins ? remote : local;
   const loser = remoteWins ? local : remote;
+
   const since = local.syncedAt || 0;
-  const bothChanged = local.updatedAt > since && remote.updatedAt > since;
+  const remoteChanged = remote.updatedAt !== since;
+  const localChanged = local.updatedAt > since;
+  const wentBack = remote.updatedAt < since;
+  const missedOurs = remote.baseUpdatedAt != null && remote.baseUpdatedAt < since;
+  const conflict = docsDiffer && remoteChanged && (localChanged || wentBack || missedOurs);
 
-  if (!bothChanged || sameDoc(local.doc, remote.doc)) return { keep, conflictCopy: null };
+  if (!conflict) return { keep, conflictCopy: null };
 
-  const conflictCopy = { ...loser, id: newId(), title: loser.title + COPY_SUFFIX, syncedAt: 0 };
+  const { baseUpdatedAt: _base, ...plain } = loser; // transport-only field from the db
+  const conflictCopy = { ...plain, id: newId(), title: loser.title + COPY_SUFFIX, syncedAt: 0 };
   return { keep, conflictCopy };
 }
 
