@@ -54,7 +54,10 @@ export function fromDb(id, data) {
   };
 }
 
-/** Local storage wrapper: every call is try/catch'd so a throwing Storage falls back to memory. */
+/**
+ * Local storage wrapper: every call is try/catch'd so a throwing Storage falls back to memory.
+ * write/remove return false when the browser refused (quota full, storage blocked).
+ */
 function safeStorage(storage) {
   const attempt = (fn, fallback) => {
     if (!storage) return fallback;
@@ -67,8 +70,9 @@ function safeStorage(storage) {
         return raw == null ? null : JSON.parse(raw);
       }, null);
     },
-    write(key, value) { attempt(() => storage.setItem(key, JSON.stringify(value))); },
-    remove(key) { attempt(() => storage.removeItem(key)); },
+    // no storage given = memory on purpose: nothing to fail
+    write(key, value) { return !storage || attempt(() => { storage.setItem(key, JSON.stringify(value)); return true; }, false); },
+    remove(key) { return !storage || attempt(() => { storage.removeItem(key); return true; }, false); },
   };
 }
 
@@ -98,8 +102,8 @@ function byteLength(text) {
 
 export function createStore({
   local = null,
-  db = null,
-  userId = null,
+  db: initialDb = null,
+  userId: initialUserId = null,
   now = Date.now,
   setTimeout: setTimer = globalThis.setTimeout,
   clearTimeout: clearTimer = globalThis.clearTimeout,
@@ -116,34 +120,21 @@ export function createStore({
   let seq = 0;
   let syncing = null;
   let rerun = false;
+  // the db can arrive after the page has started (connect): same store, same in-memory drafts
+  let db = initialDb;
+  let userId = initialUserId;
 
   const synced = () => Boolean(db && userId);
   const collection = () => db.collection('data/users/' + userId);
-  let status = synced() ? { state: 'synced' } : { state: 'local-only' };
+  let cloud = synced() ? { state: 'synced' } : { state: 'local-only' };
+  // keys the browser refused to store: the text then lives only in memory until a write succeeds
+  const unsaved = new Set();
 
   // ---- local ----------------------------------------------------------
 
   for (const id of storage.read(INDEX_KEY) || []) {
     const d = storage.read(draftKey(id));
     if (d && d.id === id && d.doc) drafts.set(id, normalize(d, { syncedAt: d.syncedAt || 0 }));
-  }
-
-  function writeIndex() {
-    storage.write(INDEX_KEY, [...drafts.keys()]);
-  }
-
-  function putLocal(draft) {
-    const isNew = !drafts.has(draft.id);
-    drafts.set(draft.id, draft);
-    storage.write(draftKey(draft.id), draft);
-    if (isNew) writeIndex();
-  }
-
-  function dropLocal(id) {
-    drafts.delete(id);
-    storage.remove(draftKey(id));
-    writeIndex();
-    if (timers.has(id)) { clearTimer(timers.get(id)); timers.delete(id); }
   }
 
   function notify(set, value) {
@@ -153,13 +144,47 @@ export function createStore({
   }
   const emit = () => notify(listeners);
 
+  /** Cloud state plus `localError: true` while some text could not be stored on this device. */
+  function currentStatus() {
+    return unsaved.size ? { ...cloud, localError: true } : { ...cloud };
+  }
+
+  function changeStatus(fn) {
+    const before = JSON.stringify(currentStatus());
+    fn();
+    const after = currentStatus();
+    if (JSON.stringify(after) !== before) notify(statusListeners, after);
+  }
+
   function setStatus(next) {
-    if (status.state === next.state && status.code === next.code) return;
-    status = next;
-    notify(statusListeners, { ...status });
+    changeStatus(() => { cloud = next; });
   }
   const dbOk = () => setStatus({ state: 'synced' });
   const dbFailed = (err) => setStatus({ state: 'error', code: err?.code || 'unknown' });
+
+  /** Record whether the browser kept `key`; report it through the status. */
+  function noteLocal(key, ok) {
+    if (ok === unsaved.has(key)) changeStatus(() => (ok ? unsaved.delete(key) : unsaved.add(key)));
+  }
+
+  function writeIndex() {
+    noteLocal(INDEX_KEY, storage.write(INDEX_KEY, [...drafts.keys()]));
+  }
+
+  function putLocal(draft) {
+    const isNew = !drafts.has(draft.id);
+    drafts.set(draft.id, draft);
+    noteLocal(draftKey(draft.id), storage.write(draftKey(draft.id), draft));
+    if (isNew || unsaved.has(INDEX_KEY)) writeIndex();
+  }
+
+  function dropLocal(id) {
+    drafts.delete(id);
+    storage.remove(draftKey(id));
+    noteLocal(draftKey(id), true); // gone on purpose: nothing left to keep
+    writeIndex();
+    if (timers.has(id)) { clearTimer(timers.get(id)); timers.delete(id); }
+  }
 
   // ---- db calls -------------------------------------------------------
 
@@ -420,15 +445,35 @@ export function createStore({
       })();
       return syncing;
     },
+    /**
+     * Start every pending (debounced) db write now, e.g. when the page is being hidden.
+     * One write in flight per doc still holds: a doc mid-write writes its latest state once after.
+     */
+    flushAll() {
+      return Promise.all([...timers.keys()].map(flush));
+    },
+    /**
+     * Attach the db once it is known (it arrives after the page has started). The drafts in
+     * memory are kept as they are, never re-read from storage; call syncAll() next.
+     */
+    connect(nextDb, nextUserId) {
+      if (!nextDb || !nextUserId || synced()) return;
+      db = nextDb;
+      userId = nextUserId;
+      setStatus({ state: 'synced' });
+    },
     onChange(cb) {
       listeners.add(cb);
       return () => listeners.delete(cb);
     },
-    /** Current cloud state: {state: "synced" | "local-only" | "error", code?}. */
+    /**
+     * Current state: {state: "synced" | "local-only" | "error", code?, localError?}.
+     * localError: true while some text could not be stored in this browser (it is in memory only).
+     */
     status() {
-      return { ...status };
+      return currentStatus();
     },
-    /** cb({state, code?}) whenever the cloud state changes. Returns an unsubscribe function. */
+    /** cb(status) whenever the status changes. Returns an unsubscribe function. */
     onStatus(cb) {
       statusListeners.add(cb);
       return () => statusListeners.delete(cb);

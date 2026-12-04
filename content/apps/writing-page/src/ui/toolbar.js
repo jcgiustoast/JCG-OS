@@ -37,6 +37,21 @@ export function createFormatBar({ onCommand }) {
 }
 
 /**
+ * onChange() on a window resize that changes the WIDTH. Height-only resizes (a phone keyboard
+ * opening, the browser toolbar collapsing) are ignored. Returns a stop function.
+ */
+export function watchWidth(win, onChange) {
+  let width = win.innerWidth;
+  const update = () => {
+    if (win.innerWidth === width) return;
+    width = win.innerWidth;
+    onChange();
+  };
+  win.addEventListener('resize', update);
+  return () => win.removeEventListener('resize', update);
+}
+
+/**
  * Watch the on-screen keyboard: onChange(offsetPx) on every visualViewport resize/scroll.
  * Returns a stop function. Without visualViewport it reports 0 once.
  */

@@ -560,3 +560,120 @@ test('an older write landing after a newer one does not leave devices different'
   assert.equal(docs.size, 2);
   assert.deepEqual(textOf(phone.store.get('d-a')), 'computer');
 });
+
+// ---- final review: storage failure, late db, flush on hide ----------------------
+
+/** Storage that works until `full` is set, then refuses every write (quota exceeded). */
+function fillableStorage() {
+  const storage = memoryStorage();
+  const setItem = storage.setItem;
+  storage.full = false;
+  storage.setItem = (k, v) => {
+    if (storage.full) throw new Error('QuotaExceededError');
+    setItem(k, v);
+  };
+  return storage;
+}
+
+test('a refused local write shows in the status and clears once a write succeeds', () => {
+  const local = fillableStorage();
+  const { store } = setup({ local, db: null });
+  const seen = [];
+  store.onStatus((s) => seen.push(s));
+  store.save({ id: 'd-a', doc: para('one') });
+  assert.deepEqual(store.status(), { state: 'local-only' });
+  local.full = true;
+  store.save({ id: 'd-a', doc: para('two') });
+  assert.deepEqual(store.status(), { state: 'local-only', localError: true });
+  assert.equal(textOf(store.get('d-a')), 'two', 'the text is still held in memory');
+  local.full = false;
+  store.save({ id: 'd-a', doc: para('three') });
+  assert.deepEqual(store.status(), { state: 'local-only' });
+  assert.deepEqual(seen, [{ state: 'local-only', localError: true }, { state: 'local-only' }]);
+});
+
+test('a new draft whose index write is refused stays flagged until the index is stored', () => {
+  const local = fillableStorage();
+  const { store } = setup({ local, db: null });
+  local.full = true;
+  store.save({ id: 'd-a', doc: para('one') });
+  assert.equal(store.status().localError, true);
+  local.full = false;
+  store.save({ id: 'd-a', doc: para('two') });
+  assert.equal(store.status().localError, undefined);
+  assert.deepEqual(JSON.parse(local.getItem('wp:index')), ['d-a'], 'index written on the retry');
+});
+
+test('connect keeps text that storage refused, and syncs it to the db', async () => {
+  const local = fillableStorage();
+  const db = fakeDb();
+  const { store, timers } = setup({ local, db: null });
+  store.save({ id: 'd-a', doc: para('one') });
+  local.full = true;
+  store.save({ id: 'd-a', doc: para('two') }); // only in memory now
+  // what a store rebuilt from storage would see: the older text
+  assert.equal(textOf(createStore({ local, now: () => 1 }).get('d-a')), 'one');
+
+  store.connect(db, 'u1');
+  assert.deepEqual(store.status(), { state: 'synced', localError: true });
+  assert.equal(textOf(store.get('d-a')), 'two');
+  const sync = store.syncAll();
+  await timers.advance(0);
+  await sync;
+  assert.deepEqual(JSON.parse(db.docs.get(`${PATH}/d-a`).docJson), para('two'));
+});
+
+test('a store connected later writes like one created with the db', async () => {
+  const db = fakeDb();
+  const { store, timers } = setup({ db: null });
+  store.save({ id: 'd-a', doc: para('before') });
+  await timers.advance(5000);
+  assert.equal(db.writes.length, 0);
+  assert.deepEqual(store.status(), { state: 'local-only' });
+  store.connect(db, 'u1');
+  store.connect(fakeDb(), 'u2'); // a second connect is ignored
+  await store.syncAll();
+  assert.equal(db.writes.length, 1);
+  store.save({ id: 'd-a', doc: para('after') });
+  await timers.advance(1500);
+  assert.equal(db.writes.length, 2);
+  assert.deepEqual(JSON.parse(db.writes[1].data.docJson), para('after'));
+  assert.ok(db.writes.every((w) => w.path === PATH));
+});
+
+test('flushAll starts pending writes now instead of after the 1.5 s wait', async () => {
+  const { store, timers, db } = setup();
+  store.save({ id: 'd-a', doc: para('a') });
+  store.save({ id: 'd-b', doc: para('b') });
+  await timers.advance(100);
+  assert.equal(db.writes.length, 0);
+  await store.flushAll();
+  assert.deepEqual(db.writes.map((w) => w.id).sort(), ['d-a', 'd-b']);
+  assert.equal(timers.pending(), 0, 'the debounce timers are gone');
+  await timers.advance(5000);
+  assert.equal(db.writes.length, 2, 'nothing written twice');
+});
+
+test('flushAll keeps one write in flight per doc and writes the latest once after', async () => {
+  const { store, timers, db } = setup({ dbOpts: { manual: true } });
+  store.save({ id: 'd-a', doc: para('one') });
+  await timers.advance(1500);
+  assert.equal(db.writes.length, 1);
+  store.save({ id: 'd-a', doc: para('two') });
+  const flushing = store.flushAll();
+  await settle();
+  assert.equal(db.writes.length, 1, 'no second write while the first is in flight');
+  db.gate.shift()();
+  await settle();
+  assert.equal(db.writes.length, 2);
+  assert.deepEqual(JSON.parse(db.writes[1].data.docJson), para('two'));
+  db.gate.shift()();
+  await flushing;
+  assert.equal(store.get('d-a').syncedAt, store.get('d-a').updatedAt);
+});
+
+test('flushAll with nothing pending and no db does nothing', async () => {
+  const { store } = setup({ db: null });
+  store.save({ id: 'd-a', doc: para('a') });
+  await assert.doesNotReject(store.flushAll());
+});

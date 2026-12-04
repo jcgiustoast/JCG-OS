@@ -6,7 +6,7 @@ import {
 } from '../src/ui/app.js';
 import { timeAgo, daysLeft, daysLeftText } from '../src/ui/sidebar.js';
 import { splitSentence, popoverPosition } from '../src/ui/markPanel.js';
-import { keyboardOffset, FORMAT_BUTTONS } from '../src/ui/toolbar.js';
+import { keyboardOffset, FORMAT_BUTTONS, watchWidth } from '../src/ui/toolbar.js';
 
 const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
@@ -48,6 +48,29 @@ test('sync status text is quiet and honest', () => {
   assert.equal(syncStatusText({ state: 'error', code: 'unavailable' }), 'Not synced — will retry');
   assert.equal(syncStatusText({ state: 'error', code: 'revoked' }), 'Not synced — saved on this device');
   assert.equal(syncStatusText({ state: 'error', code: 'too_large' }), 'Too long to sync — saved on this device');
+  assert.equal(syncStatusText({ state: 'local-only', localError: true }), 'Couldn’t save on this device — keep this page open');
+  assert.equal(syncStatusText({ state: 'error', code: 'unavailable', localError: true }), 'Couldn’t save on this device — keep this page open');
+  assert.equal(syncStatusText({ state: 'synced', localError: true }), 'Couldn’t save on this device — synced');
+});
+
+test('watchWidth fires on width changes only (a phone keyboard changes the height)', () => {
+  const listeners = [];
+  const win = {
+    innerWidth: 375,
+    innerHeight: 812,
+    addEventListener: (name, fn) => listeners.push(fn),
+    removeEventListener() {},
+  };
+  let calls = 0;
+  watchWidth(win, () => { calls += 1; });
+  win.innerHeight = 500;
+  listeners.forEach((fn) => fn());
+  assert.equal(calls, 0, 'keyboard opened: no change');
+  win.innerWidth = 812;
+  listeners.forEach((fn) => fn());
+  assert.equal(calls, 1, 'phone turned sideways');
+  listeners.forEach((fn) => fn());
+  assert.equal(calls, 1);
 });
 
 test('voice message: nothing for an abort, the error line, or a count', () => {
@@ -126,7 +149,10 @@ function fakeWindow() {
     matchMedia: () => ({ matches: false, addEventListener() {} }),
     setTimeout: (fn) => timers.push(fn),
     setInterval: () => 0,
-    addEventListener() {},
+    listeners: {},
+    addEventListener(name, fn) { (win.listeners[name] ??= []).push(fn); },
+    removeEventListener(name, fn) { win.listeners[name] = (win.listeners[name] ?? []).filter((f) => f !== fn); },
+    fire(name) { (win.listeners[name] ?? []).forEach((fn) => fn({ type: name })); },
   };
   /** Run queued timers (and the ones they queue) after pending promises settle. */
   const flush = async () => {
@@ -273,5 +299,40 @@ test('app: with claude present it syncs, subscribes once, and shows voice + inst
     db.push();
     await env.flush();
     assert.equal(db.subscriptions, 1, 'snapshots never re-subscribe');
+
+    // the last words leave before the page goes away (no 1.5 s wait)
+    const level = () => JSON.parse(db.docs.get('d-1-aaaaaa').docJson).content[0].attrs.level;
+    app.editor.exec('h2');
+    await env.flush();
+    assert.equal(level(), 1, 'still waiting for the quiet period');
+    win.fire('pagehide');
+    await env.flush();
+    assert.equal(level(), 2, 'pagehide wrote it now');
+    app.editor.exec('h3');
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    document.dispatchEvent(new window.Event('visibilitychange'));
+    await env.flush();
+    assert.equal(level(), 3, 'hiding the page wrote it now');
+  });
+});
+
+test('app: a refused local save shows in the sidebar and the text stays on screen', async () => {
+  const env = fakeWindow();
+  const { win, document } = env;
+  const { setItem } = win.localStorage;
+  let full = false;
+  win.localStorage.setItem = (k, v) => {
+    if (full) throw new Error('QuotaExceededError');
+    setItem(k, v);
+  };
+  await withGlobals(env, async () => {
+    const app = startApp({ root: document.getElementById('app'), win });
+    full = true;
+    app.editor.exec('h1');
+    assert.equal(document.querySelector('.sync-status').textContent, 'Couldn’t save on this device — keep this page open');
+    assert.equal(app.store.list().length, 1, 'the draft is held in memory');
+    full = false;
+    app.editor.exec('h1');
+    assert.equal(document.querySelector('.sync-status').textContent, 'Saved on this device');
   });
 });

@@ -12,7 +12,7 @@ import { runVoiceCheck } from '../voice/voiceCheck.js';
 import { h, icon, openModal } from './dom.js';
 import { createSidebar, confirmDelete } from './sidebar.js';
 import { createMarkPanel } from './markPanel.js';
-import { createFormatBar, watchKeyboard } from './toolbar.js';
+import { createFormatBar, watchKeyboard, watchWidth } from './toolbar.js';
 
 const PHONE_QUERY = '(max-width: 699.98px)';
 const LOADING_MS = 10000;
@@ -69,8 +69,13 @@ export function openDraftChange(knownUpdatedAt, stored, editorDoc) {
   return sameDoc(stored.doc, editorDoc) ? 'meta' : 'reload';
 }
 
-/** Sidebar footer text for the store's cloud state. */
+/** Sidebar footer text for the store's state. A refused local save outranks everything else. */
 export function syncStatusText(status) {
+  if (status?.localError) {
+    return status.state === 'synced'
+      ? 'Couldn’t save on this device — synced'
+      : 'Couldn’t save on this device — keep this page open';
+  }
   if (!status || status.state === 'local-only') return 'Saved on this device';
   if (status.state === 'synced') return 'Synced';
   if (status.code === 'too_large') return 'Too long to sync — saved on this device';
@@ -153,7 +158,6 @@ export function startApp({ root, win = window } = {}) {
   const later = (fn, ms) => win.setTimeout(fn, ms);
 
   let store = null;
-  let unsubscribe = [];
   let editor = null;
   // the draft on screen; `pending`: not in the store until he types; `auto`: the empty page a
   // first visit opens, replaced by his newest draft if one arrives from another device
@@ -538,7 +542,8 @@ export function startApp({ root, win = window } = {}) {
   // ---- sync ----
 
   function showStatus(status) {
-    if (connecting) return; // "Connecting…" until the first sync ends or 10 s pass
+    // "Connecting…" until the first sync ends or 10 s pass; a refused local save shows at once
+    if (connecting && !status.localError) return;
     sidebar.setStatus(syncStatusText(status));
   }
 
@@ -559,12 +564,6 @@ export function startApp({ root, win = window } = {}) {
       showStatus(status);
       scheduleRetry(status);
     });
-  }
-
-  function attachStore(next) {
-    for (const off of unsubscribe) off();
-    store = next;
-    unsubscribe = [store.onChange(onStoreChange), store.onStatus(onStatus)];
   }
 
   async function connect() {
@@ -600,8 +599,8 @@ export function startApp({ root, win = window } = {}) {
       return;
     }
 
-    attachStore(createStore({ local: storage, db, userId: uid }));
-    onStoreChange();
+    // same store, same in-memory drafts: text the browser refused to store is never dropped
+    store.connect(db, uid);
     try {
       db.collection(`data/users/${uid}`).onSnapshot(
         (snap) => {
@@ -632,7 +631,13 @@ export function startApp({ root, win = window } = {}) {
   win.addEventListener('scroll', () => {
     if (!phone) panel.hide();
   }, { passive: true });
-  win.addEventListener('resize', () => panel.hide());
+  // only a width change moves the mark: a phone keyboard or toolbar changes the height alone
+  watchWidth(win, () => panel.hide());
+  // the last words go to the db before the phone locks or the window closes
+  doc.addEventListener('visibilitychange', () => {
+    if (doc.visibilityState === 'hidden') store.flushAll();
+  });
+  win.addEventListener('pagehide', () => store.flushAll());
   phoneQuery?.addEventListener?.('change', (event) => {
     phone = event.matches;
     sidebarOpen = !phone && pref('sidebar', 'open') !== 'closed';
@@ -647,7 +652,9 @@ export function startApp({ root, win = window } = {}) {
 
   // ---- start ----
 
-  attachStore(createStore({ local: storage }));
+  store = createStore({ local: storage });
+  store.onChange(onStoreChange);
+  store.onStatus(onStatus);
   applyClasses();
   const last = pref('open', null);
   const lastDraft = last ? store.get(last) : null;
