@@ -52,3 +52,25 @@ test('normalizes smart quotes and nbsp', () => {
   assert.equal(out, '"Hi" there\'s \'x\' y');
   assert.equal(out.length, input.length);
 });
+
+test('one-word draft has no grade', () => {
+  assert.equal(ari('Hello'), null);
+  assert.equal(gradeLabel(ari('Hello')), '–');
+});
+
+test('line breaks end sentences and offsets stay correct', () => {
+  const t = 'Big news\n\nWe launch today.';
+  const s = splitSentences(t);
+  assert.equal(s.length, 2);
+  assert.equal(t.slice(s[1].start, s[1].end), 'We launch today.');
+  for (const x of splitSentences('1. Fast shipping\n2. Free returns')) assert.ok(!x.text.includes('\n'));
+});
+
+test('zero-word sentences do not count in the ARI divisor', () => {
+  assert.equal(ari('Fast shipping works. ... ...'), ari('Fast shipping works.'));
+  assert.equal(ari('Fast shipping works. ...'), ari('Fast shipping works.'));
+});
+
+test('ms is not an abbreviation', () => {
+  assert.equal(splitSentences('Cut by 200 ms. Great.').length, 2);
+});

@@ -7,7 +7,7 @@ export function normalize(text) {
   return text.replace(/[\u2018\u2019\u201C\u201D\u00A0]/g, (c) => QUOTE_MAP[c]);
 }
 
-const ABBREVIATIONS = new Set(['e.g', 'i.e', 'vs', 'etc', 'mr', 'mrs', 'ms', 'dr', 'u.s', 'u.k']);
+const ABBREVIATIONS = new Set(['e.g', 'i.e', 'vs', 'etc', 'mr', 'mrs', 'dr', 'u.s', 'u.k']);
 const CLOSERS = new Set(['"', "'", ')', ']', '\u201D', '\u2019']);
 
 function isSpace(c) {
@@ -47,6 +47,10 @@ export function splitSentences(text) {
         from = k;
       }
       i = k;
+    } else if (c === '\n') {
+      push(i);
+      from = i + 1;
+      i++;
     } else {
       i++;
     }
@@ -69,8 +73,8 @@ export function countLetters(text) {
 /** Automated Readability Index, rounded, floor 0. null when there are no words. */
 export function ari(text) {
   const words = countWords(text);
-  if (words === 0) return null;
-  const sentences = Math.max(1, splitSentences(text).length);
+  if (words < 2) return null; // one word is not enough to grade
+  const sentences = Math.max(1, splitSentences(text).filter((s) => countWords(s.text) > 0).length);
   const grade = 4.71 * (countLetters(text) / words) + 0.5 * (words / sentences) - 21.43;
   return Math.max(0, Math.round(grade));
 }
