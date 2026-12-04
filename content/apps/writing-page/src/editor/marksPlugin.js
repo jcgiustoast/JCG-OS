@@ -36,6 +36,28 @@ function safely(fn) {
   }
 }
 
+/** A mark's offsets cut to [0, length] of its block; null when nothing is left to draw. */
+export function clampMark(mark, length) {
+  const start = Math.max(0, Math.min(Number(mark.start), length));
+  const end = Math.min(Number(mark.end), length);
+  return end > start ? { start, end } : null; // NaN compares false: dropped
+}
+
+/** Voice marks anchored one at a time, so one malformed mark can't drop the others. */
+function anchorEach(voiceMarks, text) {
+  const seen = new Set();
+  const out = [];
+  for (const vm of voiceMarks) {
+    for (const mark of safely(() => anchorVoiceMarks([vm], text))) {
+      const at = `${mark.start}:${mark.end}`;
+      if (seen.has(at)) continue;
+      seen.add(at);
+      out.push(mark);
+    }
+  }
+  return out;
+}
+
 /**
  * Marks to draw, as doc ranges. Pure: [] in write mode. `cache` (optional Map, block text ->
  * rule marks) lets unchanged blocks skip findMarks; it is pruned to the blocks still present.
@@ -54,10 +76,11 @@ export function computeDecorations(doc, { mode, dismissed = [], voiceMarks = [],
       rule = safely(() => findMarks(text));
       cache?.set(text, rule);
     }
-    const voice = voiceMarks?.length ? safely(() => anchorVoiceMarks(voiceMarks, text)) : [];
+    const voice = Array.isArray(voiceMarks) && voiceMarks.length ? anchorEach(voiceMarks, text) : [];
     for (const mark of [...rule, ...voice]) {
-      if (hidden.has(markKey(mark)) || !(mark.end > mark.start)) continue;
-      out.push({ from: start + mark.start, to: start + mark.end, mark });
+      const span = clampMark(mark, text.length);
+      if (!span || hidden.has(markKey(mark))) continue;
+      out.push({ from: start + span.start, to: start + span.end, mark });
     }
   });
   if (cache) for (const key of [...cache.keys()]) if (!used.has(key)) cache.delete(key);
@@ -88,11 +111,14 @@ function markAt(set, pos) {
 }
 
 /**
- * The marks plugin. getOptions() -> {mode, dismissed, voiceMarks}. Analysis re-runs 150 ms
+ * The marks plugin. getOptions() -> {mode, dismissed, voiceMarks}; onMarks(list) gets the marks
+ * drawn after every run (for the counts strip). Analysis re-runs 150 ms
  * after typing stops, and never while the keyboard is composing a word; between runs the
  * existing marks just move with the text. Call refresh() after the options change.
  */
-export function createMarksPlugin({ getOptions, onMarkClick, delay = DELAY_MS }) {
+export function createMarksPlugin({
+  getOptions, onMarkClick, onMarks, delay = DELAY_MS,
+}) {
   const cache = new Map();
   let byKey = new Map();
   let view = null;
@@ -101,6 +127,7 @@ export function createMarksPlugin({ getOptions, onMarkClick, delay = DELAY_MS })
   function compute(doc) {
     const items = computeDecorations(doc, { ...getOptions(), cache });
     byKey = new Map(items.map((d) => [markKey(d.mark), d.mark]));
+    try { onMarks?.(items.map((d) => d.mark)); } catch { /* a broken listener never stops the marks */ }
     return buildDecorationSet(doc, items);
   }
 

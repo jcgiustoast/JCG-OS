@@ -107,24 +107,38 @@ const COMMANDS = {
   redo,
 };
 
+/** Copy of saved JSON with heading levels held to 1–3 (older or foreign docs may carry h4–h6). */
+function clampHeadings(json) {
+  if (!json || typeof json !== 'object') return json;
+  const out = { ...json };
+  if (out.type === 'heading') {
+    const level = Math.round(Number(out.attrs?.level)) || 1;
+    out.attrs = { ...out.attrs, level: Math.min(3, Math.max(1, level)) };
+  }
+  if (Array.isArray(out.content)) out.content = out.content.map(clampHeadings);
+  return out;
+}
+
 function toDoc(doc) {
   if (doc == null) return schema.topNodeType.createAndFill();
-  const node = schema.nodeFromJSON(typeof doc === 'string' ? JSON.parse(doc) : doc);
+  const node = schema.nodeFromJSON(clampHeadings(typeof doc === 'string' ? JSON.parse(doc) : doc));
   node.check();
   return node;
 }
 
 /**
- * createEditor(mount, {doc, mode, dismissed, voiceMarks, onChange(docJson), onMarkClick(mark, rect)})
- * A bad doc throws rather than opening empty, so autosave can never overwrite a draft with nothing.
+ * createEditor(mount, {doc, mode, dismissed, voiceMarks, onChange(docJson), onMarkClick(mark, rect),
+ * onMarks(list)}). A bad doc throws rather than opening empty, so autosave can never overwrite a
+ * draft with nothing.
  */
 export function createEditor(mount, {
-  doc, mode = 'write', dismissed = [], voiceMarks = [], onChange, onMarkClick,
+  doc, mode = 'write', dismissed = [], voiceMarks = [], onChange, onMarkClick, onMarks,
 } = {}) {
   const options = { mode, dismissed, voiceMarks };
   const marks = createMarksPlugin({
     getOptions: () => options,
     onMarkClick: (mark, rect) => onMarkClick?.(mark, rect),
+    onMarks: (list) => onMarks?.(list),
   });
 
   const state = EditorState.create({

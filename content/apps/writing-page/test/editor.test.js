@@ -5,7 +5,7 @@ import { DOMParser } from 'prosemirror-model';
 import { EditorState } from 'prosemirror-state';
 import { schema } from '../src/editor/schema.js';
 import {
-  computeDecorations, blockTexts, createMarksPlugin, buildDecorationSet, marksKey,
+  computeDecorations, blockTexts, createMarksPlugin, buildDecorationSet, marksKey, clampMark,
 } from '../src/editor/marksPlugin.js';
 import { createEditor, placeholderPlugin, PLACEHOLDER } from '../src/editor/editor.js';
 import { findMarks, markKey } from '../src/analysis/rules.js';
@@ -284,3 +284,59 @@ test('paste of foreign HTML keeps only schema nodes', () => {
   doc.forEach((node) => blocks.push([node.type.name, node.textContent]));
   assert.deepEqual(blocks, [['paragraph', 'Hi'], ['paragraph', 'x']]);
 });
+
+test('one malformed voice mark does not drop the others', () => {
+  const doc = docOf(p(t('We really need this.')));
+  const good = { sentence: 'We really need this.', phrase: 'need this', why: 'w', suggestion: 's' };
+  for (const bad of [null, { sentence: 5 }, { sentence: 'We really need this.', phrase: {} }]) {
+    const voice = computeDecorations(doc, { ...EDIT, voiceMarks: [bad, good] }).filter((d) => d.mark.type === 'voice');
+    assert.equal(voice.length, 1, `kept the good mark next to ${JSON.stringify(bad)}`);
+    assert.equal(doc.textBetween(voice[0].from, voice[0].to), 'need this');
+  }
+});
+
+test('the same voice mark twice is drawn once', () => {
+  const doc = docOf(p(t('We really need this.')));
+  const vm = { sentence: 'We really need this.', phrase: 'need this', why: 'w', suggestion: 's' };
+  const voice = computeDecorations(doc, { ...EDIT, voiceMarks: [vm, { ...vm }] }).filter((d) => d.mark.type === 'voice');
+  assert.equal(voice.length, 1);
+});
+
+test('clampMark keeps offsets inside the block', () => {
+  assert.deepEqual(clampMark({ start: 2, end: 50 }, 10), { start: 2, end: 10 });
+  assert.deepEqual(clampMark({ start: -3, end: 4 }, 10), { start: 0, end: 4 });
+  assert.equal(clampMark({ start: 12, end: 20 }, 10), null);
+  assert.equal(clampMark({ start: 4, end: 4 }, 10), null);
+  assert.equal(clampMark({ start: 'x', end: 4 }, 10), null);
+});
+
+test('editor: saved heading levels outside 1–3 open clamped', () => withDom((mount) => {
+  const para = (text) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+  const doc = {
+    type: 'doc',
+    content: [
+      { type: 'heading', attrs: { level: 5 }, content: [{ type: 'text', text: 'Deep' }] },
+      { type: 'bullet_list', content: [{ type: 'list_item', content: [para('Item'), { type: 'heading', attrs: { level: 9 }, content: [{ type: 'text', text: 'In list' }] }] }] },
+      { type: 'heading', attrs: { level: 0 }, content: [{ type: 'text', text: 'Zero' }] },
+    ],
+  };
+  const ed = createEditor(mount, { doc });
+  const out = ed.getDoc();
+  assert.equal(out.content[0].attrs.level, 3);
+  assert.equal(out.content[1].content[0].content[1].attrs.level, 3);
+  assert.equal(out.content[2].attrs.level, 1);
+  assert.equal(doc.content[0].attrs.level, 5, "the caller's object is not changed");
+  assert.equal(mount.querySelector('h5'), null);
+  ed.destroy();
+}));
+
+test('editor: onMarks reports the drawn marks, none in write mode', () => withDom((mount) => {
+  const seen = [];
+  const ed = createEditor(mount, { doc: DRAFT, mode: 'edit', onMarks: (list) => seen.push(list.map((m) => m.type)) });
+  assert.ok(seen.at(-1).includes('filler'));
+  ed.setDismissed(['filler|We really need this.|really']);
+  assert.equal(seen.at(-1).includes('filler'), false);
+  ed.setMode('write');
+  assert.deepEqual(seen.at(-1), []);
+  ed.destroy();
+}));
