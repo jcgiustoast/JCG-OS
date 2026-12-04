@@ -110,3 +110,11 @@ test('sorted, markKey stable, countByType', () => {
   assert.equal(c.hard, 0);
   assert.equal(c.voice, 0);
 });
+
+test('triplet without Oxford comma, and no input throws', () => {
+  const [m] = findMarks('It is fast, cheap and simple.');
+  assert.equal(m.type, 'triplet');
+  assert.equal(m.text, 'fast, cheap and simple');
+  const odd = ['', ' ', ',', 'a, b and c', 'a,  b,  and  c', 'x\ty, z\tand\tw', 'and, and and and', '...', '\u2014', '(', 'was', 'is , , and', 'Plus, fast and cheap.', 'one two three four, five, and six'];
+  for (const t of odd) assert.doesNotThrow(() => findMarks(t), JSON.stringify(t));
+});

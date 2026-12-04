@@ -32,7 +32,7 @@ const STATE = new Set(STATE_ADJECTIVES);
 const NOT_PART = new Set(NOT_PARTICIPLES);
 
 const ITEM = `[${L}'-]+(?:[ \\t]+[${L}'-]+){0,2}`;
-const TRIPLET_RE = new RegExp(`(?<![${L}'-])${ITEM},[ \\t]+${ITEM},?[ \\t]+and[ \\t]+${ITEM}(?![${L}'-])`, 'giu');
+const TRIPLET_RE = new RegExp(`(?<![${L}'-])(${ITEM}),[ \\t]+(${ITEM}),?[ \\t]+and[ \\t]+(${ITEM})(?![${L}'-])`, 'giu');
 
 const OPENERS = new Set(['plus', 'also', 'so', 'meaning', 'sure']);
 
@@ -119,12 +119,11 @@ export function findMarks(blockText) {
     const first = m[0].split(/[ \t,]/)[0].toLowerCase();
     if (OPENERS.has(first) && m[0].toLowerCase().startsWith(`${first},`)) continue;
     // keep only the list: X is trimmed to as many words as the longer of Y and Z
-    const parts = m[0].split(/,[ \t]+/);
-    const wc = (t) => t.trim().split(/[ \t]+/).length;
-    const yz = Math.max(wc(parts[1]), wc(parts[2].replace(/^and[ 	]+/, '')));
-    const xWords = parts[0].split(/[ \t]+/);
-    const lead = xWords.slice(0, Math.max(0, xWords.length - yz)).join(' ');
-    const start = m.index + (lead ? lead.length + 1 : 0);
+    const [, x, y, z] = m;
+    const wc = (t) => t.split(/[ \t]+/).length;
+    const drop = Math.max(0, wc(x) - Math.max(wc(y), wc(z)));
+    const lead = drop ? x.match(new RegExp(`^(?:\\S+[ \\t]+){${drop}}`))[0] : '';
+    const start = m.index + lead.length;
     add('triplet', start, m.index + m[0].length, 'List of three: can feel automatic.', 'Keep the strongest one or two.');
   }
 
