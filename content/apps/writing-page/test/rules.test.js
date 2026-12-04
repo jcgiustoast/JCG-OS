@@ -65,10 +65,36 @@ test('never flag list', () => {
   assert.deepEqual(findMarks('Plus, these type of jobs... Conversion Rate (CR) went up.'), []);
 });
 
+test('quiet ranges suppress soft marks that would otherwise fire', () => {
+  // control: same words outside any quiet range ARE flagged
+  assert.deepEqual(types('We really tried.'), ['filler']);
+  assert.deepEqual(types('We utilize it.'), ['fancy']);
+  assert.deepEqual(types('It was written.'), ['passive']);
+  // ellipsis: sentence trailing off
+  assert.deepEqual(findMarks('We really tried...'), []);
+  assert.deepEqual(findMarks('We really tried…'), []);
+  // "these type of": no rule targets it, and the quiet range stays narrow
+  assert.deepEqual(findMarks('We hate these type of jobs.'), []);
+  assert.deepEqual(types('We hate these type of really bad jobs.'), ['filler']);
+  // parentheses
+  assert.deepEqual(findMarks('We shipped it (really, we utilize it) today.'), []);
+  assert.deepEqual(types('We shipped it, really, today.'), ['filler']);
+  // Capitalized Metric Name containing a flagged word
+  assert.deepEqual(findMarks('We track Really Good Conversion Rate daily.'), []);
+  assert.deepEqual(types('We track very good conversion rate daily.'), ['filler']);
+});
+
 test('curly quotes and nbsp keep offsets valid', () => {
   const text = '\u201CWe\u00A0really need it.\u201D';
   const [m] = findMarks(text);
   assert.equal(text.slice(m.start, m.end), 'really');
+});
+
+test('triplet covers only the list; gone and set are not passive', () => {
+  const [m] = findMarks('It is fast, cheap, and simple.');
+  assert.equal(m.text, 'fast, cheap, and simple');
+  assert.equal(findMarks('We like red apples, green pears, and ripe plums.')[0].text, 'red apples, green pears, and ripe plums');
+  assert.deepEqual(types('It was gone and is set.'), []);
 });
 
 test('sorted, markKey stable, countByType', () => {

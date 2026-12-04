@@ -32,7 +32,7 @@ export const IRREGULAR_PARTICIPLES = [
   'run', 'done', 'made', 'given', 'taken', 'written', 'seen', 'built', 'sent',
   'paid', 'found', 'known', 'shown', 'chosen', 'held', 'kept', 'told', 'sold',
   'brought', 'bought', 'caught', 'led', 'left', 'lost', 'met', 'put', 'read',
-  'set', 'won', 'broken', 'driven', 'spoken', 'stolen', 'begun', 'gone',
+  'won', 'broken', 'driven', 'spoken', 'stolen', 'begun',
 ];
 
 // -ed words that describe a state, not an action; "I was tired" is not passive.

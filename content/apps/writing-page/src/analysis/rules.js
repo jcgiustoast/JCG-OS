@@ -58,6 +58,8 @@ export function findMarks(blockText) {
   const text = normalize(blockText);
   const sentences = splitSentences(text);
   const quiet = quietRanges(text);
+  // a sentence trailing off in an ellipsis is an unfinished thought: stay quiet
+  for (const s of sentences) if (/(?:\.{2,}|…)["')\]]*$/.test(s.text)) quiet.push([s.start, s.end]);
   const marks = [];
   const add = (type, start, end, why, suggestion, { soft = true } = {}) => {
     if (soft && overlaps(quiet, start, end)) return;
@@ -85,14 +87,12 @@ export function findMarks(blockText) {
     }
   }
 
-  const corporate = new Set(CORPORATE);
-  for (const [word, re] of FILLER_RES) {
+  for (const [, re] of FILLER_RES) {
     for (const m of text.matchAll(re)) {
       add('filler', m.index, m.index + m[0].length, 'Filler word: adds little.', `Cut "${m[0].toLowerCase()}".`);
     }
   }
-  for (const [word, plain, re] of FANCY_RES) {
-    if (corporate.has(word)) continue;
+  for (const [, plain, re] of FANCY_RES) {
     for (const m of text.matchAll(re)) {
       add('fancy', m.index, m.index + m[0].length, 'Fancy word: a plainer one works.', `Try "${plain}".`);
     }
@@ -118,7 +118,14 @@ export function findMarks(blockText) {
   for (const m of text.matchAll(TRIPLET_RE)) {
     const first = m[0].split(/[ \t,]/)[0].toLowerCase();
     if (OPENERS.has(first) && m[0].toLowerCase().startsWith(`${first},`)) continue;
-    add('triplet', m.index, m.index + m[0].length, 'List of three: can feel automatic.', 'Keep the strongest one or two.');
+    // keep only the list: X is trimmed to as many words as the longer of Y and Z
+    const parts = m[0].split(/,[ \t]+/);
+    const wc = (t) => t.trim().split(/[ \t]+/).length;
+    const yz = Math.max(wc(parts[1]), wc(parts[2].replace(/^and[ 	]+/, '')));
+    const xWords = parts[0].split(/[ \t]+/);
+    const lead = xWords.slice(0, Math.max(0, xWords.length - yz)).join(' ');
+    const start = m.index + (lead ? lead.length + 1 : 0);
+    add('triplet', start, m.index + m[0].length, 'List of three: can feel automatic.', 'Keep the strongest one or two.');
   }
 
   // A comma-led opener ("Plus,") is never flagged on its own: nothing above targets it.
