@@ -61,11 +61,11 @@ export function findMarks(blockText) {
   // a sentence trailing off in an ellipsis is an unfinished thought: stay quiet
   for (const s of sentences) if (/(?:\.{2,}|…)["')\]]*$/.test(s.text)) quiet.push([s.start, s.end]);
   const marks = [];
-  const add = (type, start, end, why, suggestion, { soft = true } = {}) => {
+  const add = (type, start, end, why, suggestion, { soft = true, fix = null } = {}) => {
     if (soft && overlaps(quiet, start, end)) return;
     const sentence = sentenceAt(sentences, start);
     marks.push({
-      type, start, end, sentence: sentence ? sentence.text : '', text: text.slice(start, end), why, suggestion,
+      type, start, end, sentence: sentence ? sentence.text : '', text: text.slice(start, end), why, suggestion, fix,
     });
   };
 
@@ -77,24 +77,26 @@ export function findMarks(blockText) {
     if (grade >= VERY_HARD_ARI) {
       marks.push({
         type: 'veryHard', start: s.start, end: s.end, sentence: s.text, text: s.text,
-        why: 'Very hard to read: long and dense.', suggestion: 'Split it into shorter sentences.',
+        why: 'Very hard to read: long and dense.', suggestion: 'Split it into shorter sentences.', fix: null,
       });
     } else if (grade >= HARD_ARI) {
       marks.push({
         type: 'hard', start: s.start, end: s.end, sentence: s.text, text: s.text,
-        why: 'Hard to read: long and complex.', suggestion: 'Split it into two sentences.',
+        why: 'Hard to read: long and complex.', suggestion: 'Split it into two sentences.', fix: null,
       });
     }
   }
 
   for (const [, re] of FILLER_RES) {
     for (const m of text.matchAll(re)) {
-      add('filler', m.index, m.index + m[0].length, 'Filler word: adds little.', `Cut "${m[0].toLowerCase()}".`);
+      add('filler', m.index, m.index + m[0].length, 'Filler word: adds little.', `Cut "${m[0].toLowerCase()}".`, { fix: '' });
     }
   }
   for (const [, plain, re] of FANCY_RES) {
     for (const m of text.matchAll(re)) {
-      add('fancy', m.index, m.index + m[0].length, 'Fancy word: a plainer one works.', `Try "${plain}".`);
+      add('fancy', m.index, m.index + m[0].length, 'Fancy word: a plainer one works.', `Try "${plain}".`, {
+        fix: matchCase(m[0], plain),
+      });
     }
   }
   for (const [, re] of CORPORATE_RES) {
@@ -129,6 +131,43 @@ export function findMarks(blockText) {
 
   // A comma-led opener ("Plus,") is never flagged on its own: nothing above targets it.
   return marks.sort((a, b) => a.start - b.start || a.end - b.end);
+}
+
+/** `plain` in the case of `original`: "Utilize" -> "Use", "UTILIZE" -> "USE", "utilize" -> "use". */
+export function matchCase(original, plain) {
+  if (/\p{Lu}/u.test(original) && original === original.toUpperCase() && original.length > 1) {
+    return plain.toUpperCase();
+  }
+  if (/^\p{Lu}/u.test(original)) return plain.charAt(0).toUpperCase() + plain.slice(1);
+  return plain;
+}
+
+const SPACE = /[ \t]/;
+
+/**
+ * The text edits that put `fix` in place of text[start, end) in one block: [{start, end, insert}],
+ * last edit first so each can be applied without moving the others, plus `caret` (where the cursor
+ * goes after all of them). A cut (fix "") also takes one space with it, a comma left dangling
+ * ("Honestly, we" / "it, really, today"), and capitalizes the next word when the cut word
+ * opened the sentence with a capital.
+ */
+export function planFix(text, start, end, fix) {
+  if (fix !== '') return { edits: [{ start, end, insert: fix }], caret: start + fix.length };
+  const opensSentence = splitSentences(text).some((s) => s.start === start);
+  const afterComma = text.slice(0, start).endsWith(', ');
+  let s = start;
+  let e = end;
+  if (text[e] === ',' && (opensSentence || afterComma)) e += 1;
+  if (SPACE.test(text[e] ?? '')) e += 1;
+  else if (afterComma && /^[.!?]/.test(text.slice(e))) s -= 2; // "good, really." -> "good."
+  else if (SPACE.test(text[s - 1] ?? '')) s -= 1;
+  const edits = [];
+  const next = text[e] ?? '';
+  if (opensSentence && /^\p{Lu}/u.test(text.slice(start)) && /\p{Ll}/u.test(next)) {
+    edits.push({ start: e, end: e + 1, insert: next.toUpperCase() });
+  }
+  edits.push({ start: s, end: e, insert: '' });
+  return { edits, caret: s };
 }
 
 export function markKey(m) {

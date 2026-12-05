@@ -24,7 +24,7 @@ DRAFT>>>
 
 OUTPUT
 Reply with a JSON array only, no other text. Each item is an object:
-{"sentence": "<one sentence copied exactly from the draft, character for character, without Markdown symbols such as #, ** or list markers>", "phrase": "<the exact words inside that sentence that are the problem>", "why": "<why it does not sound like him, 12 words or fewer>", "suggestion": "<a short fix for that phrase only, in his voice>"}
+{"sentence": "<one sentence copied exactly from the draft, character for character, without Markdown symbols such as #, ** or list markers>", "phrase": "<the exact words inside that sentence that are the problem>", "why": "<why it does not sound like him, 12 words or fewer>", "suggestion": "<a short fix for that phrase only, in his voice: the plain replacement words that go in place of the phrase, with no quotes and no commentary>"}
 Return at most ${MAX_MARKS} items, the clearest ones first. If nothing needs flagging, return [].`;
 }
 
@@ -81,7 +81,24 @@ export function parseVoiceResult(value, blocks) {
   return { ok: true, marks };
 }
 
-/** Voice marks -> Marks on one block. Offsets index the original block text. */
+const QUOTES = '"\'“”‘’';
+const WRAPPED = new RegExp(`^[${QUOTES}]([\\s\\S]*)[${QUOTES}][.!]?$`);
+
+/**
+ * Claude's suggestion as text ready to swap in for the phrase: a leading "Try:" and wrapping
+ * quotes (straight or curly) removed. null when nothing is left.
+ */
+export function voiceFix(suggestion) {
+  let s = String(suggestion ?? '').trim().replace(/^try\s*:\s*/i, '').trim();
+  const wrapped = s.match(WRAPPED);
+  if (wrapped) s = wrapped[1].trim();
+  return s === '' ? null : s;
+}
+
+/**
+ * Voice marks -> Marks on one block. Offsets index the original block text. Only a mark anchored
+ * on its phrase gets a `fix`: a suggestion for the phrase can't replace a whole sentence.
+ */
 export function anchorVoiceMarks(voiceMarks, blockText) {
   const text = normalize(blockText);
   const seen = new Set();
@@ -98,8 +115,16 @@ export function anchorVoiceMarks(voiceMarks, blockText) {
     const key = `${start}:${end}`;
     if (seen.has(key)) continue;
     seen.add(key);
+    const fix = inner === -1 ? null : voiceFix(vm.suggestion);
     marks.push({
-      type: 'voice', start, end, sentence, text: text.slice(start, end), why: vm.why, suggestion: vm.suggestion,
+      type: 'voice',
+      start,
+      end,
+      sentence,
+      text: text.slice(start, end),
+      why: vm.why,
+      suggestion: vm.suggestion,
+      fix: fix === text.slice(start, end) ? null : fix,
     });
   }
   return marks.sort((a, b) => a.start - b.start || a.end - b.end);

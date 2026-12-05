@@ -5,7 +5,9 @@ import {
   countItems, countsText, gradeOf, openDraftChange, syncStatusText, voiceMessage, snapshotHasNews, startApp,
 } from '../src/ui/app.js';
 import { timeAgo, daysLeft, daysLeftText } from '../src/ui/sidebar.js';
-import { splitSentence, popoverPosition } from '../src/ui/markPanel.js';
+import {
+  splitSentence, popoverPosition, fixLabel, createMarkPanel,
+} from '../src/ui/markPanel.js';
 import { keyboardOffset, FORMAT_BUTTONS, watchWidth } from '../src/ui/toolbar.js';
 
 const MIN = 60 * 1000;
@@ -114,6 +116,46 @@ test('mark panel helpers: sentence split and popover stays on screen', () => {
   assert.deepEqual(splitSentence('We go.', 'missing'), ['We go.', '', '']);
   assert.deepEqual(popoverPosition({ left: 100, top: 100, bottom: 120 }, 340, 200, 1200, 800), { left: 100, top: 128 });
   assert.deepEqual(popoverPosition({ left: 1100, top: 700, bottom: 720 }, 340, 200, 1200, 800), { left: 852, top: 492 });
+});
+
+test('mark panel: "Use this" / "Cut it" only for marks with a fix, and it hands the mark over', () => {
+  assert.equal(fixLabel({ type: 'filler', fix: '' }), 'Cut it');
+  assert.equal(fixLabel({ type: 'fancy', fix: 'use' }), 'Use this');
+  assert.equal(fixLabel({ type: 'voice', fix: 'and cheap' }), 'Use this');
+  assert.equal(fixLabel({ type: 'passive', fix: null }), null);
+  assert.equal(fixLabel({ type: 'hard' }), null);
+
+  const { document } = parseHTML('<html><body></body></html>');
+  const saved = globalThis.document;
+  globalThis.document = document;
+  try {
+    const applied = [];
+    const dismissed = [];
+    const panel = createMarkPanel({ onApply: (m) => applied.push(m), onDismiss: (m) => dismissed.push(m) });
+    document.body.append(panel.el);
+    const apply = panel.el.querySelector('.panel-apply');
+    const [dismiss] = panel.el.querySelectorAll('.panel-actions .btn');
+    const fancy = {
+      type: 'fancy', sentence: 'We utilize it.', text: 'utilize', why: 'w', suggestion: 'Try "use".', fix: 'use',
+    };
+    panel.show(fancy, null, { sheet: true });
+    assert.equal(apply.hidden, false);
+    assert.equal(apply.textContent, 'Use this');
+    assert.ok(apply.classList.contains('primary'), 'Use this is the purple action');
+    assert.equal(dismiss.classList.contains('primary'), false, 'Dismiss is secondary');
+    assert.equal(panel.el.querySelector('.panel-suggestion').textContent, 'Try: Try "use".', 'suggestion line as before');
+    apply.dispatchEvent(new document.defaultView.Event('click'));
+    assert.deepEqual(applied, [fancy]);
+    assert.equal(panel.isOpen(), false, 'the panel closes');
+
+    panel.show({ ...fancy, type: 'filler', fix: '' }, null, { sheet: true });
+    assert.equal(apply.textContent, 'Cut it');
+    panel.show({ ...fancy, type: 'passive', fix: null }, null, { sheet: true });
+    assert.equal(apply.hidden, true, 'no fix, no button');
+    assert.deepEqual(dismissed, []);
+  } finally {
+    globalThis.document = saved;
+  }
 });
 
 test('keyboard offset and the phone bar buttons', () => {

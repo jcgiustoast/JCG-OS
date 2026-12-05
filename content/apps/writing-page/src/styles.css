@@ -352,7 +352,7 @@ button { font: inherit; color: inherit; }
 .panel-sentence { margin: 4px 0 10px; padding-left: 10px; border-left: 2px solid var(--ui-strong); }
 .panel-why { margin: 0 0 4px; }
 .panel-suggestion { margin: 0 0 12px; color: var(--muted); }
-.panel-actions { display: flex; justify-content: flex-end; }
+.panel-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
 /* ---- dialogs ---- */
 

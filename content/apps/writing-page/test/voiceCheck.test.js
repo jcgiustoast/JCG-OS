@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { VOICE_RULES } from '../src/voice/voiceRules.js';
 import {
-  buildVoicePrompt, parseVoiceResult, anchorVoiceMarks, runVoiceCheck,
+  buildVoicePrompt, parseVoiceResult, anchorVoiceMarks, runVoiceCheck, voiceFix,
 } from '../src/voice/voiceCheck.js';
 
 const item = (sentence, phrase = 'cheap', why = 'Too balanced.', suggestion = 'Say it plainly.') => ({
@@ -96,6 +96,37 @@ test('anchor falls back to the whole sentence when the phrase is gone', () => {
 test('anchor on edited sentence gives nothing', () => {
   const marks = anchorVoiceMarks([item('It is fast, not slow.', 'not slow')], 'It is fast, and I mean fast.');
   assert.deepEqual(marks, []);
+});
+
+test('voice fix: quotes and a leading "Try:" are stripped, empty gives null', () => {
+  assert.equal(voiceFix('fast'), 'fast');
+  assert.equal(voiceFix('"fast"'), 'fast');
+  assert.equal(voiceFix('“fast and cheap”'), 'fast and cheap');
+  assert.equal(voiceFix("'fast'"), 'fast');
+  assert.equal(voiceFix('‘fast’'), 'fast');
+  assert.equal(voiceFix('Try: fast'), 'fast');
+  assert.equal(voiceFix('try: "fast".'), 'fast');
+  assert.equal(voiceFix("it's fast"), "it's fast", 'an apostrophe inside is kept');
+  assert.equal(voiceFix(''), null);
+  assert.equal(voiceFix('   '), null);
+  assert.equal(voiceFix('""'), null);
+  assert.equal(voiceFix('Try:'), null);
+  assert.equal(voiceFix(undefined), null);
+});
+
+test('anchored voice marks carry the cleaned fix; a whole-sentence fallback has none', () => {
+  const [m] = anchorVoiceMarks([item('It is fast, not slow.', 'not slow', 'w', 'Try: "and cheap"')], 'It is fast, not slow.');
+  assert.equal(m.fix, 'and cheap');
+  const [whole] = anchorVoiceMarks([item('It is fast, not slow.', 'gone', 'w', 'cheap')], 'It is fast, not slow.');
+  assert.equal(whole.fix, null);
+  const [empty] = anchorVoiceMarks([item('It is fast, not slow.', 'not slow', 'w', '""')], 'It is fast, not slow.');
+  assert.equal(empty.fix, null);
+});
+
+test('prompt asks for a plain replacement suggestion and keeps the rest', () => {
+  const p = buildVoicePrompt('x');
+  assert.match(p, /"suggestion": "<a short fix for that phrase only, in his voice: the plain replacement words that go in place of the phrase, with no quotes and no commentary>"/);
+  assert.match(p, /"why": "<why it does not sound like him, 12 words or fewer>"/);
 });
 
 const fakeSample = (impl) => {

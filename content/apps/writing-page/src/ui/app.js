@@ -231,7 +231,10 @@ export function startApp({ root, win = window } = {}) {
     onInstall: () => install(),
     onClose: () => setSidebar(false),
   });
-  const panel = createMarkPanel({ onDismiss: (mark) => dismissMark(mark) });
+  const panel = createMarkPanel({
+    onDismiss: (mark) => dismissMark(mark),
+    onApply: (mark) => applyFix(mark),
+  });
   const formatBar = createFormatBar({ onCommand: (cmd) => editor?.exec(cmd) });
   const app = h('div', { class: 'app' }, sidebar.el, scrim, main, panel.el, formatBar.el);
   root.replaceChildren(app);
@@ -434,6 +437,12 @@ export function startApp({ root, win = window } = {}) {
   function showMark(mark, rect) {
     if (mode !== 'edit') return;
     panel.show(mark, rect, { sheet: phone });
+  }
+
+  /** "Use this" / "Cut it": his click is the only thing that changes text; saving runs via onChange. */
+  function applyFix(mark) {
+    if (mode !== 'edit' || !editor) return;
+    editor.applyFix(mark);
   }
 
   function dismissMark(mark) {

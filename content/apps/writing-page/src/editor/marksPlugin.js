@@ -10,7 +10,7 @@ export const marksKey = new PluginKey('marks');
 const DELAY_MS = 150;
 
 /** Text of one textblock; every inline leaf (line break) counts as one char, so offsets = positions. */
-const textOf = (block) => block.textBetween(0, block.content.size, undefined, '\n');
+export const textOf = (block) => block.textBetween(0, block.content.size, undefined, '\n');
 
 /** Visit each textblock with the doc position of its first character. */
 function eachTextblock(doc, fn) {
@@ -123,6 +123,7 @@ export function createMarksPlugin({
   let byKey = new Map();
   let view = null;
   let timer = null;
+  let clicked = null; // {key, pos} of the last mark he tapped
 
   function compute(doc) {
     const items = computeDecorations(doc, { ...getOptions(), cache });
@@ -166,7 +167,9 @@ export function createMarksPlugin({
         if (!span || !editorView.dom.contains(span) || !onMarkClick) return false;
         const deco = markAt(marksKey.getState(editorView.state), pos);
         const mark = byKey.get(deco ? deco.spec.key : span.getAttribute('data-key'));
-        if (mark) onMarkClick(mark, span.getBoundingClientRect());
+        if (!mark) return false;
+        clicked = { key: markKey(mark), pos };
+        onMarkClick(mark, span.getBoundingClientRect());
         return false; // the cursor still goes where he tapped
       },
     },
@@ -187,5 +190,8 @@ export function createMarksPlugin({
     },
   });
 
-  return { plugin, refresh };
+  /** Where he tapped this mark, so "Use this" picks that copy when the same words repeat. */
+  const clickedAt = (mark) => (clicked && mark && clicked.key === markKey(mark) ? clicked.pos : null);
+
+  return { plugin, refresh, clickedAt };
 }

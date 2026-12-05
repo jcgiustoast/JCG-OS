@@ -1,4 +1,5 @@
-// The mark panel: his sentence, why it's flagged, a suggestion, and Dismiss. A popover beside
+// The mark panel: his sentence, why it's flagged, a suggestion, Dismiss, and "Use this" when the
+// mark has a ready fix (the only way a mark changes his text: his click). A popover beside
 // the mark on desktop; a bottom sheet on the phone. Mark text may come from Claude: textContent only.
 import { h, icon } from './dom.js';
 
@@ -36,14 +37,33 @@ export function popoverPosition(rect, w, hgt, vw, vh) {
   return { left, top };
 }
 
-const CLOSE_ICON = ['M6 6l12 12', 'M18 6L6 18'];
+/** The apply button's label: "Cut it" for a filler word, "Use this" for other fixes, null for none. */
+export function fixLabel(mark) {
+  if (typeof mark?.fix !== 'string') return null;
+  return mark.type === 'filler' ? 'Cut it' : 'Use this';
+}
 
-export function createMarkPanel({ onDismiss }) {
+const CLOSE_ICON = ['M6 6l12 12', 'M18 6L6 18'];
+const keepFocus = (event) => event.preventDefault(); // the page keeps the cursor (and phone keyboard)
+
+export function createMarkPanel({ onDismiss, onApply }) {
   let current = null;
   const kind = h('span', { class: 'panel-kind' });
   const sentence = h('p', { class: 'panel-sentence' });
   const why = h('p', { class: 'panel-why' });
   const suggestion = h('p', { class: 'panel-suggestion' });
+  const apply = h('button', {
+    type: 'button',
+    class: 'btn primary panel-apply',
+    hidden: true,
+    onpointerdown: keepFocus,
+    onmousedown: keepFocus,
+    onclick: () => {
+      const mark = current;
+      hide();
+      if (mark) onApply?.(mark);
+    },
+  });
   const el = h(
     'div',
     {
@@ -69,7 +89,7 @@ export function createMarkPanel({ onDismiss }) {
         hide();
         if (mark) onDismiss?.(mark);
       },
-    })),
+    }), apply),
   );
 
   function hide() {
@@ -91,6 +111,9 @@ export function createMarkPanel({ onDismiss }) {
       why.textContent = mark.why || '';
       suggestion.textContent = mark.suggestion ? `Try: ${mark.suggestion}` : '';
       suggestion.hidden = !mark.suggestion;
+      const label = onApply ? fixLabel(mark) : null;
+      apply.textContent = label || '';
+      apply.hidden = !label;
       el.style.left = '';
       el.style.top = '';
       el.hidden = false;

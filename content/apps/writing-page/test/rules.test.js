@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findMarks, markKey, countByType } from '../src/analysis/rules.js';
+import {
+  findMarks, markKey, countByType, matchCase, planFix,
+} from '../src/analysis/rules.js';
 
 const types = (t) => findMarks(t).map((m) => m.type);
 
@@ -117,4 +119,71 @@ test('triplet without Oxford comma, and no input throws', () => {
   assert.equal(m.text, 'fast, cheap and simple');
   const odd = ['', ' ', ',', 'a, b and c', 'a,  b,  and  c', 'x\ty, z\tand\tw', 'and, and and and', '...', '\u2014', '(', 'was', 'is , , and', 'Plus, fast and cheap.', 'one two three four, five, and six'];
   for (const t of odd) assert.doesNotThrow(() => findMarks(t), JSON.stringify(t));
+});
+
+// ---- ready fixes ("Use this") ----
+
+const fixOf = (text, type) => findMarks(text).find((m) => m.type === type)?.fix;
+
+/** Apply planFix's edits the way the editor does: in the order given. */
+function applyPlan(text, mark) {
+  const { edits, caret } = planFix(text, mark.start, mark.end, mark.fix);
+  let out = text;
+  for (const e of edits) out = out.slice(0, e.start) + e.insert + out.slice(e.end);
+  return { out, caret };
+}
+
+test('filler and fancy marks carry a fix; fancy keeps the original capitals', () => {
+  assert.equal(fixOf('We really need this.', 'filler'), '');
+  assert.equal(fixOf('We utilize this.', 'fancy'), 'use');
+  assert.equal(fixOf('Utilize this.', 'fancy'), 'Use');
+  assert.equal(fixOf('We UTILIZE this.', 'fancy'), 'USE');
+  assert.equal(fixOf('We work in order to win.', 'fancy'), 'to');
+  assert.equal(fixOf('In order to win, we work.', 'fancy'), 'To');
+  assert.equal(fixOf('Prior to launch we test.', 'fancy'), 'Before');
+  assert.equal(matchCase('Numerous', 'many'), 'Many');
+  assert.equal(matchCase('a', 'b'), 'b');
+});
+
+test('every other mark type has fix null, and markKey is unchanged', () => {
+  const samples = [
+    'Our team writes detailed reports about customer habits and shares them with sales managers every month.',
+    'Notwithstanding organizational transformation necessitating comprehensive reconsideration, interdepartmental communication responsibilities remained fundamentally unchanged throughout implementation.',
+    'The test was run by the team.',
+    'We ship — fast.',
+    'We leverage data.',
+    'It is fast, cheap and simple.',
+  ];
+  const seen = new Set();
+  for (const text of samples) {
+    for (const m of findMarks(text)) {
+      seen.add(m.type);
+      assert.ok(m.type === 'filler' || m.type === 'fancy' || m.fix === null, `${m.type} has fix null`);
+      assert.equal(markKey(m), `${m.type}|${m.sentence}|${m.text}`);
+    }
+  }
+  for (const t of ['hard', 'veryHard', 'passive', 'dash', 'corporate', 'triplet']) assert.ok(seen.has(t), t);
+});
+
+test('a cut takes one space with it and leaves no double space', () => {
+  const run = (text) => applyPlan(text, findMarks(text).find((m) => m.type === 'filler'));
+  assert.deepEqual(run('We really need this.'), { out: 'We need this.', caret: 3 });
+  assert.equal(run('We need it really.').out, 'We need it.');
+  assert.equal(run('We shipped it, really, today.').out, 'We shipped it, today.');
+  assert.equal(run('It is good, really.').out, 'It is good.');
+  assert.equal(run('Line one\nWe need it really\nNext').out, 'Line one\nWe need it\nNext');
+});
+
+test('a cut at the start of a sentence capitalizes the next word', () => {
+  const run = (text) => applyPlan(text, findMarks(text).find((m) => m.type === 'filler'));
+  assert.deepEqual(run('Really we need this.'), { out: 'We need this.', caret: 0 });
+  assert.equal(run('Honestly, we did it.').out, 'We did it.');
+  assert.equal(run('Go now. Actually the plan works.').out, 'Go now. The plan works.');
+  assert.equal(run('really we need this.').out, 'we need this.', 'a lower-case start stays lower-case');
+});
+
+test('a replacement fix swaps exactly the marked words', () => {
+  const text = 'We utilize this daily.';
+  const m = findMarks(text).find((x) => x.type === 'fancy');
+  assert.deepEqual(applyPlan(text, m), { out: 'We use this daily.', caret: 6 });
 });

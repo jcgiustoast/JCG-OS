@@ -9,6 +9,8 @@ import {
 } from '../src/editor/marksPlugin.js';
 import { createEditor, placeholderPlugin, PLACEHOLDER } from '../src/editor/editor.js';
 import { findMarks, markKey } from '../src/analysis/rules.js';
+import { fixTransaction } from '../src/editor/fix.js';
+import { history, undo } from 'prosemirror-history';
 
 const p = (...content) => schema.node('paragraph', null, content);
 const t = (s) => schema.text(s);
@@ -338,5 +340,104 @@ test('editor: onMarks reports the drawn marks, none in write mode', () => withDo
   assert.equal(seen.at(-1).includes('filler'), false);
   ed.setMode('write');
   assert.deepEqual(seen.at(-1), []);
+  ed.destroy();
+}));
+
+// ---- "Use this": applying a mark's ready fix ----
+
+function fixState(doc, { voiceMarks = [] } = {}) {
+  const { plugin } = createMarksPlugin({ getOptions: () => ({ ...EDIT, voiceMarks }) });
+  return EditorState.create({ doc, plugins: [history(), plugin] });
+}
+const drawn = (state, type) => marksKey.getState(state).find().filter((d) => d.spec.key.startsWith(`${type}|`));
+const markOf = (state, type, i = 0) => findMarks(
+  state.doc.resolve(drawn(state, type)[i].from).parent.textContent,
+).find((m) => m.type === type);
+const texts = (state) => blockTexts(state.doc);
+
+test('fixTransaction swaps only the marked words and keeps the rest of the doc', () => {
+  const doc = docOf(p(t('First block stays.')), p(t('We '), schema.text('utilize', [schema.marks.strong.create()]), t(' this.')));
+  let state = fixState(doc);
+  const tr = fixTransaction(state, markOf(state, 'fancy'));
+  state = state.apply(tr);
+  assert.deepEqual(texts(state), ['First block stays.', 'We use this.']);
+  const used = state.doc.child(1).child(1);
+  assert.equal(used.text, 'use');
+  assert.ok(schema.marks.strong.isInSet(used.marks), 'the bold stays on the new word');
+  assert.equal(state.selection.from, state.doc.child(0).nodeSize + 1 + 'We use'.length, 'cursor right after the new word');
+});
+
+test('fixTransaction: a cut, with its capital, is one undo step', () => {
+  let state = fixState(docOf(p(t('Go now. Really we need this.'))));
+  state = state.apply(fixTransaction(state, markOf(state, 'filler')));
+  assert.deepEqual(texts(state), ['Go now. We need this.']);
+  undo(state, (tr) => { state = state.apply(tr); });
+  assert.deepEqual(texts(state), ['Go now. Really we need this.']);
+});
+
+test('fixTransaction is a no-op when the words under the mark changed', () => {
+  let state = fixState(docOf(p(t('We utilize this.'))));
+  const mark = markOf(state, 'fancy');
+  const deco = drawn(state, 'fancy')[0];
+  state = state.apply(state.tr.insertText('X', deco.from + 2)); // "utXilize": the old mark still drawn
+  assert.equal(drawn(state, 'fancy').length, 1);
+  assert.equal(fixTransaction(state, mark), null);
+  assert.equal(fixTransaction(state, { ...mark, fix: null }), null);
+  assert.equal(fixTransaction(state, null), null);
+});
+
+test('fixTransaction picks the copy he tapped when the same words repeat', () => {
+  const state = fixState(docOf(p(t('We utilize it and utilize it.'))));
+  const [, second] = drawn(state, 'fancy');
+  const mark = markOf(state, 'fancy');
+  const next = state.apply(fixTransaction(state, mark, second.from + 1));
+  assert.deepEqual(texts(next), ['We utilize it and use it.']);
+  const first = state.apply(fixTransaction(state, mark));
+  assert.deepEqual(texts(first), ['We use it and utilize it.'], 'without a tap, the mark\'s own offset wins');
+});
+
+test('fixTransaction: a mark tapped just before the redraw still applies at the tap', () => {
+  const state = fixState(docOf(p(t('We really need this.'))));
+  const stale = { ...markOf(state, 'filler'), sentence: 'We really need that.' }; // key from the old text
+  const deco = drawn(state, 'filler')[0];
+  assert.equal(fixTransaction(state, stale), null, 'no tap, no stand-in');
+  const next = state.apply(fixTransaction(state, stale, deco.from + 1));
+  assert.deepEqual(texts(next), ['We need this.']);
+});
+
+test('fixTransaction applies an anchored voice fix', () => {
+  const voiceMarks = [{
+    sentence: 'It is fast, not slow.', phrase: 'not slow', why: 'w', suggestion: 'Try: "and cheap"',
+  }];
+  const state = fixState(docOf(p(t('It is fast, not slow.'))), { voiceMarks });
+  const deco = drawn(state, 'voice')[0];
+  const mark = computeDecorations(state.doc, { ...EDIT, voiceMarks }).find((d) => d.mark.type === 'voice').mark;
+  assert.equal(mark.fix, 'and cheap');
+  const next = state.apply(fixTransaction(state, mark, deco.from));
+  assert.deepEqual(texts(next), ['It is fast, and cheap.']);
+});
+
+test('editor: applyFix changes the text once, saves through onChange, and one undo restores it', () => withDom((mount) => {
+  const changes = [];
+  let marks = [];
+  const doc = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'We really need to utilize this.' }] }] };
+  const ed = createEditor(mount, {
+    doc, mode: 'edit', onChange: (json) => changes.push(json), onMarks: (list) => { marks = list; },
+  });
+  const fancy = marks.find((m) => m.type === 'fancy');
+  const filler = marks.find((m) => m.type === 'filler');
+  assert.equal(ed.applyFix(fancy), true);
+  assert.deepEqual(ed.plainBlocks(), ['We really need to use this.']);
+  assert.equal(changes.length, 1);
+  ed.exec('undo');
+  assert.deepEqual(ed.plainBlocks(), ['We really need to utilize this.']);
+  assert.equal(ed.applyFix(filler), true);
+  assert.deepEqual(ed.plainBlocks(), ['We need to utilize this.']);
+  ed.exec('undo');
+  assert.deepEqual(ed.plainBlocks(), ['We really need to utilize this.']);
+  assert.equal(ed.applyFix({ ...filler, fix: null }), false, 'no fix, no change');
+  ed.setMode('write');
+  assert.equal(ed.applyFix(filler), false, 'write mode draws no marks, so nothing to apply');
+  assert.deepEqual(ed.plainBlocks(), ['We really need to utilize this.']);
   ed.destroy();
 }));

@@ -16,6 +16,7 @@ import {
 } from 'prosemirror-schema-list';
 import { schema } from './schema.js';
 import { createMarksPlugin, blockTexts } from './marksPlugin.js';
+import { fixTransaction } from './fix.js';
 
 export const PLACEHOLDER = 'Start writing…';
 
@@ -180,6 +181,18 @@ export function createEditor(mount, {
       const ran = command(view.state, dispatch);
       view.focus();
       return ran;
+    },
+    /**
+     * "Use this": put mark.fix in place of the marked words, as one undo step, then keep the
+     * cursor in the page right after it. Does nothing (false) if the words under the mark changed.
+     */
+    applyFix(mark) {
+      const tr = fixTransaction(view.state, mark, marks.clickedAt(mark));
+      if (!tr) return false;
+      view.dispatch(closeHistory(tr));
+      view.dispatch(closeHistory(view.state.tr)); // typing next starts its own undo step
+      view.focus();
+      return true;
     },
     focus: () => view.focus(),
     destroy: () => view.destroy(),
