@@ -37,6 +37,18 @@ export function popoverPosition(rect, w, hgt, vw, vh) {
   return { left, top };
 }
 
+/**
+ * The suggestion line, said once. Rule suggestions are already instructions ('Try "use".',
+ * 'Cut "really".'), so they stand alone; a voice suggestion is plain replacement text, so it
+ * gets "Try: " in front (unless it already starts with "Try").
+ */
+export function suggestionText(mark) {
+  const s = String(mark?.suggestion ?? '').trim();
+  if (!s) return '';
+  if (mark.type !== 'voice' || /^try\b/i.test(s)) return s;
+  return `Try: ${s}`;
+}
+
 /** The apply button's label: "Cut it" for a filler word, "Use this" for other fixes, null for none. */
 export function fixLabel(mark) {
   if (typeof mark?.fix !== 'string') return null;
@@ -109,7 +121,7 @@ export function createMarkPanel({ onDismiss, onApply }) {
       if (flagged) parts.push(h('span', { class: `flag m-${mark.type}`, text: flagged }), after);
       sentence.replaceChildren(...parts.filter((p) => p !== ''));
       why.textContent = mark.why || '';
-      suggestion.textContent = mark.suggestion ? `Try: ${mark.suggestion}` : '';
+      suggestion.textContent = suggestionText(mark);
       suggestion.hidden = !mark.suggestion;
       const label = onApply ? fixLabel(mark) : null;
       apply.textContent = label || '';

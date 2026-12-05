@@ -6,7 +6,7 @@ import {
 } from '../src/ui/app.js';
 import { timeAgo, daysLeft, daysLeftText } from '../src/ui/sidebar.js';
 import {
-  splitSentence, popoverPosition, fixLabel, createMarkPanel,
+  splitSentence, popoverPosition, fixLabel, createMarkPanel, suggestionText,
 } from '../src/ui/markPanel.js';
 import { keyboardOffset, FORMAT_BUTTONS, watchWidth } from '../src/ui/toolbar.js';
 
@@ -118,6 +118,16 @@ test('mark panel helpers: sentence split and popover stays on screen', () => {
   assert.deepEqual(popoverPosition({ left: 1100, top: 700, bottom: 720 }, 340, 200, 1200, 800), { left: 852, top: 492 });
 });
 
+test('mark panel suggestion line: "Try:" only in front of a plain voice suggestion', () => {
+  assert.equal(suggestionText({ type: 'fancy', suggestion: 'Try "use".' }), 'Try "use".');
+  assert.equal(suggestionText({ type: 'filler', suggestion: 'Cut "really".' }), 'Cut "really".');
+  assert.equal(suggestionText({ type: 'hard', suggestion: 'Split it into two sentences.' }), 'Split it into two sentences.');
+  assert.equal(suggestionText({ type: 'voice', suggestion: 'and cheap' }), 'Try: and cheap');
+  assert.equal(suggestionText({ type: 'voice', suggestion: 'Try: and cheap' }), 'Try: and cheap');
+  assert.equal(suggestionText({ type: 'voice', suggestion: '' }), '');
+  assert.equal(suggestionText({ type: 'dash' }), '');
+});
+
 test('mark panel: "Use this" / "Cut it" only for marks with a fix, and it hands the mark over', () => {
   assert.equal(fixLabel({ type: 'filler', fix: '' }), 'Cut it');
   assert.equal(fixLabel({ type: 'fancy', fix: 'use' }), 'Use this');
@@ -143,7 +153,7 @@ test('mark panel: "Use this" / "Cut it" only for marks with a fix, and it hands 
     assert.equal(apply.textContent, 'Use this');
     assert.ok(apply.classList.contains('primary'), 'Use this is the purple action');
     assert.equal(dismiss.classList.contains('primary'), false, 'Dismiss is secondary');
-    assert.equal(panel.el.querySelector('.panel-suggestion').textContent, 'Try: Try "use".', 'suggestion line as before');
+    assert.equal(panel.el.querySelector('.panel-suggestion').textContent, 'Try "use".', 'the suggestion is said once');
     apply.dispatchEvent(new document.defaultView.Event('click'));
     assert.deepEqual(applied, [fancy]);
     assert.equal(panel.isOpen(), false, 'the panel closes');
