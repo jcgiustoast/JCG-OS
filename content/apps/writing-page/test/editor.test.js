@@ -9,7 +9,7 @@ import {
 } from '../src/editor/marksPlugin.js';
 import { createEditor, placeholderPlugin, PLACEHOLDER } from '../src/editor/editor.js';
 import { findMarks, markKey } from '../src/analysis/rules.js';
-import { fixTransaction } from '../src/editor/fix.js';
+import { fixTransaction, applyFixSettled } from '../src/editor/fix.js';
 import { history, undo } from 'prosemirror-history';
 
 const p = (...content) => schema.node('paragraph', null, content);
@@ -405,9 +405,62 @@ test('fixTransaction: a mark tapped just before the redraw still applies at the 
   assert.deepEqual(texts(next), ['We need this.']);
 });
 
+/** A stand-in EditorView: real state, a `composing` flag we flip, timers we run by hand. */
+function composingView(text) {
+  const queue = [];
+  const view = {
+    state: fixState(docOf(p(t(text)))),
+    composing: true,
+    isDestroyed: false,
+    blurred: 0,
+    dom: { blur: () => { view.blurred += 1; } },
+  };
+  const opts = {
+    dispatch: (tr) => { view.state = view.state.apply(tr); },
+    done: (ok) => { view.result = ok; },
+    later: (fn) => queue.push(fn),
+  };
+  const tick = () => queue.shift()?.();
+  return { view, opts, tick };
+}
+
+test('applyFixSettled never changes text while the keyboard is composing', () => {
+  const { view, opts, tick } = composingView('We utilize this.');
+  const mark = markOf(view.state, 'fancy');
+  assert.equal(applyFixSettled(view, mark, null, opts), 'pending');
+  assert.equal(view.blurred, 1, 'the page lets go so the keyboard commits its word');
+  assert.deepEqual(texts(view.state), ['We utilize this.'], 'nothing yet');
+  tick(); // still composing: waits again
+  assert.deepEqual(texts(view.state), ['We utilize this.']);
+  view.composing = false;
+  tick();
+  assert.deepEqual(texts(view.state), ['We use this.']);
+  assert.equal(view.result, true);
+});
+
+test('applyFixSettled does nothing if the committed word changed the marked text', () => {
+  const { view, opts, tick } = composingView('We utilize this.');
+  const mark = markOf(view.state, 'fancy');
+  const deco = drawn(view.state, 'fancy')[0];
+  applyFixSettled(view, mark, null, opts);
+  view.state = view.state.apply(view.state.tr.insertText('s', deco.to - 1, deco.to)); // keyboard committed "utilizs"
+  view.composing = false;
+  tick();
+  assert.deepEqual(texts(view.state), ['We utilizs this.']);
+  assert.equal(view.result, false);
+});
+
+test('applyFixSettled gives up, unchanged, if the keyboard never finishes', () => {
+  const { view, opts, tick } = composingView('We utilize this.');
+  applyFixSettled(view, markOf(view.state, 'fancy'), null, opts);
+  for (let i = 0; i < 20; i++) tick();
+  assert.deepEqual(texts(view.state), ['We utilize this.']);
+  assert.equal(view.result, false);
+});
+
 test('fixTransaction applies an anchored voice fix', () => {
   const voiceMarks = [{
-    sentence: 'It is fast, not slow.', phrase: 'not slow', why: 'w', suggestion: 'Try: "and cheap"',
+    sentence: 'It is fast, not slow.', phrase: 'not slow', why: 'w', suggestion: 'Try: "and cheap"', v: 2,
   }];
   const state = fixState(docOf(p(t('It is fast, not slow.'))), { voiceMarks });
   const deco = drawn(state, 'voice')[0];

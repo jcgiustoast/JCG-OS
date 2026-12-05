@@ -63,7 +63,7 @@ test('drops items missing fields and caps at 8', () => {
   ], [s]);
   assert.equal(r.ok, true);
   assert.equal(r.marks.length, 8);
-  assert.deepEqual(Object.keys(r.marks[0]).sort(), ['phrase', 'sentence', 'suggestion', 'why']);
+  assert.deepEqual(Object.keys(r.marks[0]).sort(), ['phrase', 'sentence', 'suggestion', 'v', 'why']);
 });
 
 test('sentence matches after normalize and without markdown symbols', () => {
@@ -115,12 +115,38 @@ test('voice fix: quotes and a leading "Try:" are stripped, empty gives null', ()
 });
 
 test('anchored voice marks carry the cleaned fix; a whole-sentence fallback has none', () => {
-  const [m] = anchorVoiceMarks([item('It is fast, not slow.', 'not slow', 'w', 'Try: "and cheap"')], 'It is fast, not slow.');
+  const [m] = anchorVoiceMarks([{ ...item('It is fast, not slow.', 'not slow', 'w', 'Try: "and cheap"'), v: 2 }], 'It is fast, not slow.');
   assert.equal(m.fix, 'and cheap');
-  const [whole] = anchorVoiceMarks([item('It is fast, not slow.', 'gone', 'w', 'cheap')], 'It is fast, not slow.');
+  const [whole] = anchorVoiceMarks([{ ...item('It is fast, not slow.', 'gone', 'w', 'cheap'), v: 2 }], 'It is fast, not slow.');
   assert.equal(whole.fix, null);
-  const [empty] = anchorVoiceMarks([item('It is fast, not slow.', 'not slow', 'w', '""')], 'It is fast, not slow.');
+  const [empty] = anchorVoiceMarks([{ ...item('It is fast, not slow.', 'not slow', 'w', '""'), v: 2 }], 'It is fast, not slow.');
   assert.equal(empty.fix, null);
+});
+
+const fixFor = (sentence, phrase, suggestion, extra = { v: 2 }) => anchorVoiceMarks(
+  [{ ...item(sentence, phrase, 'w', suggestion), ...extra }], sentence,
+)[0].fix;
+
+test('voice fix matches the phrase edges: case and end punctuation', () => {
+  assert.equal(fixFor('It is fast, not slow.', 'not slow', 'And cheap.'), 'and cheap', 'mid-sentence: lower-case, no period');
+  assert.equal(fixFor('It is fast, not slow.', 'not slow.', 'and cheap'), 'and cheap.', 'phrase ends the sentence: one period');
+  assert.equal(fixFor('It is fast, not slow.', 'not slow.', 'and cheap!!'), 'and cheap.');
+  assert.equal(fixFor('It is fast, not slow.', 'It is fast', 'it flies'), 'It flies', 'sentence start: capital');
+  assert.equal(fixFor('It is fast, not slow.', 'not slow', "I'm sure"), "I'm sure", '"I\'m" keeps its capital');
+  assert.equal(fixFor('It is fast, not slow.', 'not slow', 'I think'), 'I think');
+  assert.equal(fixFor('It is fast, not slow.', 'not slow', 'AOV went up'), 'AOV went up', 'acronym kept');
+  assert.equal(fixFor('We like Shopify a lot.', 'Shopify a lot', 'Shopify more'), 'Shopify more', 'a name from the phrase kept');
+});
+
+test('voice fix: old unstamped marks and instruction-like suggestions get no button', () => {
+  assert.equal(fixFor('It is fast, not slow.', 'not slow', 'and cheap', {}), null, 'saved before the prompt change');
+  assert.equal(fixFor('It is fast, not slow.', 'not slow', 'Say it plainly.'), null);
+  assert.equal(fixFor('It is fast, not slow.', 'not slow', 'Cut the hedge'), null);
+  assert.equal(fixFor('It is fast, not slow.', 'not slow', 'Try saying cheap'), null);
+  assert.equal(fixFor('It is fast, not slow.', 'not slow', 'Use'), 'use', 'one word is a replacement, not an instruction');
+  assert.equal(fixFor('It is fast, not slow.', 'not slow', 'and cheap, which matters a lot to every buyer'), null, 'far longer than the phrase');
+  const r = parseVoiceResult([item('It is fast, not slow.', 'not slow')], ['It is fast, not slow.']);
+  assert.equal(r.marks[0].v, 2, 'new runs are stamped');
 });
 
 test('prompt asks for a plain replacement suggestion and keeps the rest', () => {

@@ -89,13 +89,16 @@ export function findMarks(blockText) {
 
   for (const [, re] of FILLER_RES) {
     for (const m of text.matchAll(re)) {
-      add('filler', m.index, m.index + m[0].length, 'Filler word: adds little.', `Cut "${m[0].toLowerCase()}".`, { fix: '' });
+      const end = m.index + m[0].length;
+      add('filler', m.index, end, 'Filler word: adds little.', `Cut "${m[0].toLowerCase()}".`, {
+        fix: cutIsClean(text, m.index, end) ? '' : null,
+      });
     }
   }
   for (const [, plain, re] of FANCY_RES) {
     for (const m of text.matchAll(re)) {
       add('fancy', m.index, m.index + m[0].length, 'Fancy word: a plainer one works.', `Try "${plain}".`, {
-        fix: matchCase(m[0], plain),
+        fix: /[^\S ]/.test(m[0]) ? null : matchCase(m[0], plain), // never swallow his line break
       });
     }
   }
@@ -153,14 +156,22 @@ const SPACE = /[ \t]/;
  */
 export function planFix(text, start, end, fix) {
   if (fix !== '') return { edits: [{ start, end, insert: fix }], caret: start + fix.length };
-  const opensSentence = splitSentences(text).some((s) => s.start === start);
-  const afterComma = text.slice(0, start).endsWith(', ');
+  const opensSentence = splitSentences(text)
+    .some((x) => x.start + x.text.match(/^["'“‘(\[]*/)[0].length === start);
+  const before = text.slice(0, start);
+  const afterComma = before.endsWith(', ');
+  const repeated = afterComma && before.slice(0, -2).match(/[\p{L}\p{N}'-]+$/u)?.[0].toLowerCase()
+    === text.slice(start, end).toLowerCase();
   let s = start;
   let e = end;
-  if (text[e] === ',' && (opensSentence || afterComma)) e += 1;
-  if (SPACE.test(text[e] ?? '')) e += 1;
-  else if (afterComma && /^[.!?]/.test(text.slice(e))) s -= 2; // "good, really." -> "good."
-  else if (SPACE.test(text[s - 1] ?? '')) s -= 1;
+  if (repeated && text[e] !== ',') {
+    s -= 2; // "very, very good" -> "very good"
+  } else {
+    if (text[e] === ',') e += 1; // "We really, truly" -> "We truly"
+    if (SPACE.test(text[e] ?? '')) e += 1;
+    else if (afterComma && /^[.!?;:…]/.test(text.slice(e))) s -= 2; // "good, really; but" -> "good; but"
+    else if (SPACE.test(text[s - 1] ?? '')) s -= 1;
+  }
   const edits = [];
   const next = text[e] ?? '';
   if (opensSentence && /^\p{Lu}/u.test(text.slice(start)) && /\p{Ll}/u.test(next)) {
@@ -168,6 +179,24 @@ export function planFix(text, start, end, fix) {
   }
   edits.push({ start: s, end: e, insert: '' });
   return { edits, caret: s };
+}
+
+// Signs of broken punctuation: punctuation opening a sentence, a comma/semicolon/colon right
+// before more punctuation, a sentence end right before a comma, and a double space.
+const BROKEN = [
+  /(?:^|[.!?…]["')\]”’]*\s+|\n)["'(\[“‘]*[,.;:!?…]/g,
+  /[,;:]\s*[,.;:!?…]/g,
+  /[.!?…]\s*[,;:]/g,
+  / {2}/g,
+];
+const brokenCount = (t) => BROKEN.reduce((n, re) => n + (t.match(re)?.length ?? 0), 0);
+
+/** Would cutting text[start, end) leave clean text? No new broken punctuation, nothing emptied. */
+export function cutIsClean(text, start, end) {
+  const { edits } = planFix(text, start, end, '');
+  let out = text;
+  for (const e of edits) out = out.slice(0, e.start) + e.insert + out.slice(e.end);
+  return out.trim() !== '' && brokenCount(out) <= brokenCount(text);
 }
 
 export function markKey(m) {

@@ -4,6 +4,9 @@ import { normalize } from '../analysis/text.js';
 import { VOICE_RULES } from './voiceRules.js';
 
 const MAX_MARKS = 8;
+/** Stamped on marks parsed from the prompt that asks for plain replacement text. Older saved
+ * marks (no stamp) may hold instructions ("Say it plainly."), so they never get "Use this". */
+export const VOICE_VERSION = 2;
 const FIELDS = ['sentence', 'phrase', 'why', 'suggestion'];
 
 const BUSY = 'Claude is busy. Try again in a minute.';
@@ -76,6 +79,7 @@ export function parseVoiceResult(value, blocks) {
       phrase: inSentence ? phrase : stripMarkdown(phrase) || phrase,
       why: it.why.trim(),
       suggestion: it.suggestion.trim(),
+      v: VOICE_VERSION,
     });
   }
   return { ok: true, marks };
@@ -92,6 +96,32 @@ export function voiceFix(suggestion) {
   let s = String(suggestion ?? '').trim().replace(/^try\s*:\s*/i, '').trim();
   const wrapped = s.match(WRAPPED);
   if (wrapped) s = wrapped[1].trim();
+  return s === '' ? null : s;
+}
+
+const INSTRUCTION = /^(?:cut|say|use|try|avoid|replace|remove|drop|make|keep)\b\s+\S/i;
+
+/** A capital that must stay: "I", "I'm", an acronym, or a name-like word (iPhone, McKinsey). */
+const keepsCapital = (word) => /^I(?:'[a-z]+)?$/.test(word) || /^\p{Lu}{2,}/u.test(word) || /^\p{L}\p{Ll}*\p{Lu}/u.test(word);
+
+/**
+ * The cleaned suggestion fitted to the phrase's edges, or null when it reads like an instruction
+ * or is far longer than the phrase. Not at a sentence start: first letter lower-case (except
+ * "I", acronyms and names he already capitalized in the phrase). Trailing . ! ? kept to exactly
+ * one when the phrase ends with one, dropped when it doesn't.
+ */
+function fitFix(fix, phrase, opensSentence) {
+  if (fix == null || INSTRUCTION.test(fix) || fix.length > 3 * Math.max(phrase.length, 4)) return null;
+  let s = fix;
+  const first = s.match(/^[\p{L}'’]+/u)?.[0] ?? '';
+  if (opensSentence) {
+    s = s.charAt(0).toUpperCase() + s.slice(1);
+  } else if (first && !keepsCapital(first) && !phrase.split(/[^\p{L}'’]+/u).includes(first)) {
+    s = s.charAt(0).toLowerCase() + s.slice(1);
+  }
+  const end = phrase.match(/[.!?…]$/)?.[0];
+  s = s.replace(/[.!?…]+$/, '').trimEnd();
+  if (end) s += end;
   return s === '' ? null : s;
 }
 
@@ -115,7 +145,7 @@ export function anchorVoiceMarks(voiceMarks, blockText) {
     const key = `${start}:${end}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    const fix = inner === -1 ? null : voiceFix(vm.suggestion);
+    const fix = inner === -1 || vm.v !== VOICE_VERSION ? null : fitFix(voiceFix(vm.suggestion), phrase, inner === 0);
     marks.push({
       type: 'voice',
       start,

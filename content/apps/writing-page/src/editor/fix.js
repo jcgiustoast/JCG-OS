@@ -27,6 +27,39 @@ function rangesFor(state, mark, near) {
   return hits.map((d) => ({ d, s: score(d) })).sort((a, b) => a.s - b.s || a.d.from - b.d.from).map((x) => x.d);
 }
 
+const SETTLE_MS = 50; // after compositionend, ProseMirror reads the keyboard's last word in ~20 ms
+const MAX_WAITS = 10;
+
+/**
+ * Apply mark.fix on `view` (an EditorView), never while the phone keyboard is composing a word.
+ * Not composing: applies now and returns true/false. Composing: blurs the page so the keyboard
+ * commits its word, waits until that is read in, re-checks the words under the mark, then applies
+ * (or does nothing if they changed); returns 'pending' and calls done(applied) at the end.
+ * `dispatch(tr)` sends a built transaction (the editor adds the undo-step boundaries).
+ */
+export function applyFixSettled(view, mark, near, {
+  dispatch, done, later = (fn, ms) => setTimeout(fn, ms),
+}) {
+  const run = () => {
+    const tr = fixTransaction(view.state, mark, near);
+    if (tr) dispatch(tr);
+    return Boolean(tr);
+  };
+  if (!view.composing) return run();
+  view.dom.blur();
+  let waits = 0;
+  const check = () => {
+    if (view.isDestroyed) return done?.(false);
+    if (view.composing) {
+      if (++waits > MAX_WAITS) return done?.(false); // still mid-word: leave his text alone
+      return later(check, SETTLE_MS);
+    }
+    return done?.(run());
+  };
+  later(check, SETTLE_MS);
+  return 'pending';
+}
+
 /**
  * The transaction that applies mark.fix, or null when there is nothing to do: no fix, the mark
  * isn't drawn, or the text under it is no longer mark.text. All edits sit in this one

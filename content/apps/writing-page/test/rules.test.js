@@ -182,6 +182,36 @@ test('a cut at the start of a sentence capitalizes the next word', () => {
   assert.equal(run('really we need this.').out, 'we need this.', 'a lower-case start stays lower-case');
 });
 
+test('"Cut it" is offered only when the cut leaves clean punctuation', () => {
+  const fillers = (text) => findMarks(text).filter((m) => m.type === 'filler');
+  const cut = (text, i = 0) => applyPlan(text, fillers(text)[i]).out;
+  // would leave punctuation opening a sentence: no button
+  assert.equal(fixOf('Really? Yes.', 'filler'), null);
+  assert.equal(fixOf('Just. Do it.', 'filler'), null);
+  // cleaned up instead of left broken
+  assert.equal(cut('It is very, very good.', 0), 'It is very good.');
+  assert.equal(cut('It is very, very good.', 1), 'It is very good.');
+  assert.equal(cut('We really, truly need it.'), 'We truly need it.');
+  assert.equal(cut('It is good, really; but no.'), 'It is good; but no.');
+  assert.equal(cut('Okay, just: do it.'), 'Okay: do it.');
+  assert.equal(cut('"Really, we did it."'), '"We did it."', 'a quote-opened sentence still capitalizes');
+  // every offered cut is clean
+  const samples = ['Really? Yes.', 'Just. Do it.', 'It is very, very good.', 'We really, truly need it.',
+    'It is good, really; but no.', 'Okay, just: do it.', '"Really, we did it."', 'We shipped it, really, today.',
+    'Honestly, we did it.', 'It is good, really.', 'So it is, honestly!'];
+  for (const text of samples) {
+    for (const m of fillers(text).filter((x) => x.fix === '')) {
+      const out = applyPlan(text, m).out;
+      assert.doesNotMatch(out, /(^|[.!?]\s+)["']*[,.;:!?]|[,;:]\s*[,.;:!?]|[.!?]\s*[,;:]| {2}/, `${text} -> ${out}`);
+    }
+  }
+});
+
+test('a fancy phrase across his line break gets no fix', () => {
+  assert.equal(fixOf('We work prior\nto launch.', 'fancy'), null);
+  assert.equal(fixOf('We work prior to launch.', 'fancy'), 'before');
+});
+
 test('a replacement fix swaps exactly the marked words', () => {
   const text = 'We utilize this daily.';
   const m = findMarks(text).find((x) => x.type === 'fancy');
