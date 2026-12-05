@@ -42,3 +42,7 @@ content/scripts/video/out/
 # Cut-out tool — own venv + model (set up by setup_matte.ps1)
 content/scripts/video/.venv-matte/
 content/scripts/video/models/
+
+# Writing page app
+content/apps/writing-page/node_modules/
+content/apps/writing-page/dist/

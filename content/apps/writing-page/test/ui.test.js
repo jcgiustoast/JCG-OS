@@ -1,0 +1,338 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { parseHTML } from 'linkedom';
+import {
+  countItems, countsText, gradeOf, openDraftChange, syncStatusText, voiceMessage, snapshotHasNews, startApp,
+} from '../src/ui/app.js';
+import { timeAgo, daysLeft, daysLeftText } from '../src/ui/sidebar.js';
+import { splitSentence, popoverPosition } from '../src/ui/markPanel.js';
+import { keyboardOffset, FORMAT_BUTTONS, watchWidth } from '../src/ui/toolbar.js';
+
+const MIN = 60 * 1000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+
+test('counts text lists non-zero types in order, with plurals', () => {
+  const marks = [
+    { type: 'filler' }, { type: 'hard' }, { type: 'filler' }, { type: 'hard' }, { type: 'hard' },
+    { type: 'veryHard' }, { type: 'dash' }, { type: 'dash' }, { type: 'triplet' },
+  ];
+  assert.equal(countsText(marks), '3 hard · 1 very hard · 2 filler · 2 dashes · 1 list of three');
+  assert.deepEqual(countItems([]), []);
+  assert.equal(countsText([{ type: 'bogus' }, { type: 'voice' }]), '1 voice');
+});
+
+test('grade shows a dash and no label for too little text', () => {
+  assert.deepEqual(gradeOf([]), { grade: null, text: '–', label: '' });
+  assert.deepEqual(gradeOf(['Hello']), { grade: null, text: '–', label: '' });
+  const g = gradeOf(['We go to the shop.', 'It is fun.']);
+  assert.equal(typeof g.grade, 'number');
+  assert.equal(g.text, String(g.grade));
+  assert.equal(g.label, 'Good');
+});
+
+test('openDraftChange tells own saves, metadata moves and replaced text apart', () => {
+  const docA = { type: 'doc', content: [{ type: 'paragraph' }] };
+  const docB = { type: 'doc', content: [{ type: 'heading', attrs: { level: 1 } }] };
+  const stored = (updatedAt, doc, deletedAt = null) => ({ updatedAt, doc, deletedAt });
+  assert.equal(openDraftChange(5, null, docA), 'gone');
+  assert.equal(openDraftChange(5, stored(6, docA, 123), docA), 'gone');
+  assert.equal(openDraftChange(5, stored(5, docB), docA), 'none');
+  assert.equal(openDraftChange(5, stored(7, docA), { ...docA }), 'meta');
+  assert.equal(openDraftChange(5, stored(7, docB), docA), 'reload');
+});
+
+test('sync status text is quiet and honest', () => {
+  assert.equal(syncStatusText({ state: 'local-only' }), 'Saved on this device');
+  assert.equal(syncStatusText({ state: 'synced' }), 'Synced');
+  assert.equal(syncStatusText({ state: 'error', code: 'unavailable' }), 'Not synced — will retry');
+  assert.equal(syncStatusText({ state: 'error', code: 'revoked' }), 'Not synced — saved on this device');
+  assert.equal(syncStatusText({ state: 'error', code: 'too_large' }), 'Too long to sync — saved on this device');
+  assert.equal(syncStatusText({ state: 'local-only', localError: true }), 'Couldn’t save on this device — keep this page open');
+  assert.equal(syncStatusText({ state: 'error', code: 'unavailable', localError: true }), 'Couldn’t save on this device — keep this page open');
+  assert.equal(syncStatusText({ state: 'synced', localError: true }), 'Couldn’t save on this device — synced');
+});
+
+test('watchWidth fires on width changes only (a phone keyboard changes the height)', () => {
+  const listeners = [];
+  const win = {
+    innerWidth: 375,
+    innerHeight: 812,
+    addEventListener: (name, fn) => listeners.push(fn),
+    removeEventListener() {},
+  };
+  let calls = 0;
+  watchWidth(win, () => { calls += 1; });
+  win.innerHeight = 500;
+  listeners.forEach((fn) => fn());
+  assert.equal(calls, 0, 'keyboard opened: no change');
+  win.innerWidth = 812;
+  listeners.forEach((fn) => fn());
+  assert.equal(calls, 1, 'phone turned sideways');
+  listeners.forEach((fn) => fn());
+  assert.equal(calls, 1);
+});
+
+test('voice message: nothing for an abort, the error line, or a count', () => {
+  assert.equal(voiceMessage({ ok: false, message: '', aborted: true }), null);
+  assert.equal(voiceMessage({ ok: false, message: 'Claude is busy. Try again in a minute.' }), 'Claude is busy. Try again in a minute.');
+  assert.equal(voiceMessage({ ok: true, marks: [] }), 'Voice check: nothing to flag.');
+  assert.equal(voiceMessage({ ok: true, marks: [{}] }), 'Voice check: 1 spot to look at.');
+  assert.equal(voiceMessage({ ok: true, marks: [{}, {}] }), 'Voice check: 2 spots to look at.');
+});
+
+test('a snapshot echoing our own write is not news; anything else is', () => {
+  const local = { a: { updatedAt: 10 } };
+  const get = (id) => local[id] ?? null;
+  const snap = (changes) => ({ docChanges: () => changes });
+  const change = (type, id, updatedAt) => ({ type, doc: { id, data: () => ({ updatedAt }) } });
+  assert.equal(snapshotHasNews(snap([change('modified', 'a', 10)]), get), false);
+  assert.equal(snapshotHasNews(snap([change('modified', 'a', 11)]), get), true);
+  assert.equal(snapshotHasNews(snap([change('added', 'b', 1)]), get), true);
+  assert.equal(snapshotHasNews(snap([change('removed', 'a', 10)]), get), true);
+  assert.equal(snapshotHasNews(snap([change('removed', 'zz', 1)]), get), false);
+  assert.equal(snapshotHasNews({}, get), true, 'unreadable snapshot counts as news');
+});
+
+test('timeAgo and trash days left', () => {
+  const now = Date.UTC(2026, 11, 4, 12);
+  assert.equal(timeAgo(now - 10 * 1000, now), 'edited just now');
+  assert.equal(timeAgo(now - 5 * MIN, now), 'edited 5m ago');
+  assert.equal(timeAgo(now - 2 * HOUR, now), 'edited 2h ago');
+  assert.equal(timeAgo(now - 3 * DAY, now), 'edited 3d ago');
+  assert.match(timeAgo(now - 20 * DAY, now), /^edited \d{1,2} Nov$/);
+  assert.equal(daysLeft(now, now), 30);
+  assert.equal(daysLeft(now - 29.5 * DAY, now), 1);
+  assert.equal(daysLeft(now - 31 * DAY, now), 0);
+  assert.equal(daysLeftText(now - 29.5 * DAY, now), '1 day left');
+  assert.equal(daysLeftText(now - 2 * DAY, now), '28 days left');
+});
+
+test('mark panel helpers: sentence split and popover stays on screen', () => {
+  assert.deepEqual(splitSentence('We really go.', 'really'), ['We ', 'really', ' go.']);
+  assert.deepEqual(splitSentence('We go.', 'We go.'), ['We go.', '', '']);
+  assert.deepEqual(splitSentence('We go.', 'missing'), ['We go.', '', '']);
+  assert.deepEqual(popoverPosition({ left: 100, top: 100, bottom: 120 }, 340, 200, 1200, 800), { left: 100, top: 128 });
+  assert.deepEqual(popoverPosition({ left: 1100, top: 700, bottom: 720 }, 340, 200, 1200, 800), { left: 852, top: 492 });
+});
+
+test('keyboard offset and the phone bar buttons', () => {
+  assert.equal(keyboardOffset(800, null), 0);
+  assert.equal(keyboardOffset(800, { height: 500, offsetTop: 0 }), 300);
+  assert.equal(keyboardOffset(800, { height: 500, offsetTop: 100 }), 200);
+  assert.equal(keyboardOffset(800, { height: 800, offsetTop: 0 }), 0);
+  assert.deepEqual(FORMAT_BUTTONS.map((b) => b.cmd), ['h1', 'h2', 'bold', 'bullet', 'ordered', 'undo']);
+});
+
+// ---- the whole app in linkedom, no `claude` object (local preview) ----
+
+function fakeWindow() {
+  const { window, document } = parseHTML('<!doctype html><html><body><div id="app"></div></body></html>');
+  const sel = {
+    rangeCount: 0, anchorNode: null, focusNode: null, anchorOffset: 0, focusOffset: 0,
+    removeAllRanges() {}, addRange() {}, collapse() {}, extend() {}, getRangeAt: () => null,
+  };
+  document.getSelection = () => sel;
+  window.getSelection = () => sel;
+  const data = new Map();
+  const timers = [];
+  const win = {
+    document,
+    localStorage: {
+      getItem: (k) => (data.has(k) ? data.get(k) : null),
+      setItem: (k, v) => data.set(k, String(v)),
+      removeItem: (k) => data.delete(k),
+    },
+    navigator: {},
+    innerHeight: 800,
+    innerWidth: 1200,
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    setTimeout: (fn) => timers.push(fn),
+    setInterval: () => 0,
+    listeners: {},
+    addEventListener(name, fn) { (win.listeners[name] ??= []).push(fn); },
+    removeEventListener(name, fn) { win.listeners[name] = (win.listeners[name] ?? []).filter((f) => f !== fn); },
+    fire(name) { (win.listeners[name] ?? []).forEach((fn) => fn({ type: name })); },
+  };
+  /** Run queued timers (and the ones they queue) after pending promises settle. */
+  const flush = async () => {
+    for (let round = 0; round < 10; round++) {
+      await new Promise((resolve) => setImmediate(resolve));
+      if (!timers.length) return;
+      timers.splice(0).forEach((fn) => fn());
+    }
+  };
+  return {
+    win, window, document, data, flush,
+  };
+}
+
+function withGlobals({ window, document, flush }, fn) {
+  const saved = { window: globalThis.window, document: globalThis.document };
+  Object.assign(globalThis, { window, document });
+  return Promise.resolve().then(fn).then(flush)
+    .then(() => new Promise((resolve) => { setTimeout(resolve, 250); })) // the editor's 150 ms marks run
+    .finally(() => Object.assign(globalThis, saved));
+}
+
+test('app: loads local-only with an empty draft, grade and toggle; no voice or install button', async () => {
+  const env = fakeWindow();
+  const { win, document } = env;
+  await withGlobals(env, async () => {
+    const app = startApp({ root: document.getElementById('app'), win });
+    const root = document.getElementById('app');
+    assert.ok(root.querySelector('.topbar'));
+    assert.equal(root.querySelector('.grade').getAttribute('title'), 'Aim for 6–8');
+    assert.equal(root.querySelector('.grade-num').textContent, 'Grade –');
+    assert.ok(root.querySelector('p.is-placeholder'), 'empty draft shows the placeholder');
+    assert.equal(root.querySelector('.voice-btn').hasAttribute('hidden'), true, 'no sample: no voice button');
+    assert.equal(root.querySelector('.sb-foot button').hasAttribute('hidden'), true, 'no desktop: no install button');
+    assert.equal(root.querySelector('.sync-status').textContent, 'Saved on this device');
+    assert.equal(app.store.list().length, 0, 'the empty page is not saved until he types');
+    assert.equal(root.querySelector('.app').classList.contains('mode-edit'), false, 'write mode by default');
+  });
+});
+
+test('app: typing saves the draft; edit mode remembered; counts appear in edit mode', async () => {
+  const env = fakeWindow();
+  const { win, document, data } = env;
+  await withGlobals(env, async () => {
+    const app = startApp({ root: document.getElementById('app'), win });
+    app.editor.exec('h1');
+    assert.equal(app.store.list().length, 1, 'first change saves');
+    const id = app.openId;
+    app.setMode('edit');
+    assert.equal(data.get('wp:pref:mode'), 'edit');
+    assert.ok(document.querySelector('.app').classList.contains('mode-edit'));
+    assert.equal(data.get('wp:pref:open'), id);
+    assert.equal(document.querySelector('.counts').textContent, 'Nothing flagged');
+    const text = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'We really need this — now.' }] }] };
+    app.store.save({ id, doc: text });
+    assert.equal(document.querySelector('.counts').textContent, '1 filler·1 dash');
+    assert.ok(document.querySelector('.page span.m-filler'));
+    app.setMode('write');
+    assert.equal(document.querySelector('.page [data-key]'), null, 'write mode draws no marks');
+  });
+});
+
+test('app: a reload reopens the last draft; a replaced doc from the store reloads the editor', async () => {
+  const env = fakeWindow();
+  const { win, document } = env;
+  await withGlobals(env, async () => {
+    const first = startApp({ root: document.getElementById('app'), win });
+    const id = first.openId;
+    first.editor.exec('h2');
+    const second = startApp({ root: document.getElementById('app'), win });
+    assert.equal(second.openId, id);
+    assert.equal(second.editor.getDoc().content[0].type, 'heading');
+    // another device's version wins inside the store
+    const remoteDoc = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'From the phone.' }] }] };
+    second.store.save({ id, doc: remoteDoc });
+    assert.deepEqual(second.editor.getDoc(), remoteDoc, 'editor shows the adopted version');
+    // trashed elsewhere: the page moves off it
+    second.store.remove(id);
+    assert.notEqual(second.openId, id);
+  });
+});
+
+function fakeDb(initial = {}) {
+  const docs = new Map(Object.entries(initial));
+  const listeners = [];
+  const snap = () => ({
+    docs: [...docs].map(([id, data]) => ({ id, data: () => data })),
+    docChanges: () => [...docs].map(([id, data]) => ({ type: 'added', doc: { id, data: () => data } })),
+  });
+  const db = {
+    subscriptions: 0,
+    paths: [],
+    collection(path) {
+      db.paths.push(path);
+      return {
+        get: async () => snap(),
+        doc: (id) => ({
+          get: async () => ({ id, exists: docs.has(id), data: () => docs.get(id) }),
+          set: async (body) => { docs.set(id, body); },
+          delete: async () => { docs.delete(id); },
+        }),
+        onSnapshot(next) {
+          db.subscriptions += 1;
+          listeners.push(next);
+          return () => {};
+        },
+      };
+    },
+    push: () => listeners.forEach((fn) => fn(snap())),
+    docs,
+  };
+  return db;
+}
+
+test('app: with claude present it syncs, subscribes once, and shows voice + install buttons', async () => {
+  const env = fakeWindow();
+  const { win, document } = env;
+  const remoteDoc = { type: 'doc', content: [{ type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'From the laptop' }] }] };
+  const db = fakeDb({
+    'd-1-aaaaaa': {
+      title: 'From the laptop', docJson: JSON.stringify(remoteDoc), updatedAt: 1000, baseUpdatedAt: 0, deletedAt: null, dismissed: [], voiceMarks: [],
+    },
+  });
+  const caps = {
+    db,
+    user: { id: async () => 'u-1' },
+    sample: { json: async () => [] },
+    desktop: { install: { state: async () => 'available', request: async () => {} } },
+  };
+  win.claude = { use: async (name) => caps[name] ?? null };
+  await withGlobals(env, async () => {
+    const app = startApp({ root: document.getElementById('app'), win });
+    assert.equal(document.querySelector('.sync-status').textContent, 'Connecting…');
+    await env.flush();
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    await env.flush();
+    assert.equal(db.subscriptions, 1);
+    assert.ok(db.paths.every((p) => p === 'data/users/u-1'));
+    assert.equal(document.querySelector('.voice-btn').hasAttribute('hidden'), false);
+    assert.equal(document.querySelector('.sb-foot button').hasAttribute('hidden'), false);
+    assert.equal(document.querySelector('.sync-status').textContent, 'Synced');
+    assert.equal(app.openId, 'd-1-aaaaaa', 'the empty first-visit page gave way to his draft');
+    assert.equal(document.querySelector('.ProseMirror h1').textContent, 'From the laptop');
+    db.push();
+    await env.flush();
+    assert.equal(db.subscriptions, 1, 'snapshots never re-subscribe');
+
+    // the last words leave before the page goes away (no 1.5 s wait)
+    const level = () => JSON.parse(db.docs.get('d-1-aaaaaa').docJson).content[0].attrs.level;
+    app.editor.exec('h2');
+    await env.flush();
+    assert.equal(level(), 1, 'still waiting for the quiet period');
+    win.fire('pagehide');
+    await env.flush();
+    assert.equal(level(), 2, 'pagehide wrote it now');
+    app.editor.exec('h3');
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    document.dispatchEvent(new window.Event('visibilitychange'));
+    await env.flush();
+    assert.equal(level(), 3, 'hiding the page wrote it now');
+  });
+});
+
+test('app: a refused local save shows in the sidebar and the text stays on screen', async () => {
+  const env = fakeWindow();
+  const { win, document } = env;
+  const { setItem } = win.localStorage;
+  let full = false;
+  win.localStorage.setItem = (k, v) => {
+    if (full) throw new Error('QuotaExceededError');
+    setItem(k, v);
+  };
+  await withGlobals(env, async () => {
+    const app = startApp({ root: document.getElementById('app'), win });
+    full = true;
+    app.editor.exec('h1');
+    assert.equal(document.querySelector('.sync-status').textContent, 'Couldn’t save on this device — keep this page open');
+    assert.equal(app.store.list().length, 1, 'the draft is held in memory');
+    full = false;
+    app.editor.exec('h1');
+    assert.equal(document.querySelector('.sync-status').textContent, 'Saved on this device');
+  });
+});
