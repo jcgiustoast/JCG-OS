@@ -464,14 +464,15 @@ button { font: inherit; color: inherit; }
   .fmt:active { background: var(--ui); }
   .fmt-bold { font-weight: 800; }
 
-  /* Write mode: the formatting bar only while the keyboard is up and he is in the text. */
+  /* Write mode: the formatting bar only while he is in the text (on a phone, that is when the
+     keyboard is up); it still rides above the keyboard. */
   .app:not(.mode-edit) .format-bar {
     opacity: 0;
     visibility: hidden;
     pointer-events: none;
     transition: opacity 0.2s ease, visibility 0s linear 0.2s;
   }
-  .app:not(.mode-edit).kb-up.editor-focus .format-bar {
+  .app:not(.mode-edit).editor-focus .format-bar {
     opacity: 1;
     visibility: visible;
     pointer-events: auto;

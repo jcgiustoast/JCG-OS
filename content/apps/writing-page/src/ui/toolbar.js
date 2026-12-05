@@ -21,12 +21,6 @@ export function keyboardOffset(innerHeight, vv) {
   return Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop));
 }
 
-/** Is the on-screen keyboard up? The visual viewport is clearly shorter than the layout one. */
-export function keyboardUp(innerHeight, vv) {
-  if (!vv) return false;
-  return innerHeight - vv.height > KEYBOARD_OPEN_PX;
-}
-
 /** The bar. Buttons keep focus in the editor (pointerdown is cancelled) so the keyboard stays up. */
 export function createFormatBar({ onCommand }) {
   const buttons = FORMAT_BUTTONS.map((b) => h(
@@ -61,18 +55,17 @@ export function watchWidth(win, onChange) {
 }
 
 /**
- * Watch the on-screen keyboard: onChange(offsetPx, up) on every visualViewport resize/scroll
- * that changes either. Returns a stop function. Without visualViewport it reports (0, false) once.
+ * Watch the on-screen keyboard: onChange(offsetPx) on every visualViewport resize/scroll.
+ * Returns a stop function. Without visualViewport it reports 0 once.
  */
 export function watchKeyboard(win, onChange) {
   const vv = win.visualViewport;
-  let last = null;
+  let last = -1;
   const update = () => {
     const offset = keyboardOffset(win.innerHeight, vv);
-    const up = keyboardUp(win.innerHeight, vv);
-    if (last && offset === last.offset && up === last.up) return;
-    last = { offset, up };
-    onChange(offset, up);
+    if (offset === last) return;
+    last = offset;
+    onChange(offset);
   };
   update();
   if (!vv) return () => {};

@@ -26,7 +26,6 @@ const COPIED_MS = 2000;
 const CHROME_HIDE_MS = 2000; // Write mode: the bar fades this long after he starts typing
 const TOP_STRIP_PX = 56; // a tap this close to the top brings the bar back
 const POINTER_MOVE_PX = 2; // smaller moves (or none: a scroll's echo) don't count
-const NOT_TYPING = new Set(['Shift', 'Control', 'Alt', 'Meta', 'Tab', 'Escape', 'CapsLock']);
 const NO_RETRY = new Set(['revoked', 'not_granted', 'capability_disabled', 'too_large']);
 const MENU_ICON = ['M4 7h16', 'M4 12h16', 'M4 17h16'];
 
@@ -178,9 +177,9 @@ export function startApp({ root, win = window } = {}) {
   // Write mode opens with the drafts closed; Edit mode with them as he left them (desktop)
   const sidebarDefault = () => !phone && mode === 'edit' && pref('sidebar', 'open') !== 'closed';
   let sidebarOpen = sidebarDefault();
-  // Write mode: the bar etc. are away (faded) while he types. A reload in Write mode starts
-  // faded; an empty draft always shows them so he can find the controls.
-  let chromeAway = mode === 'write';
+  // Write mode: the bar etc. are away (faded) while he types. The page always opens with them
+  // on screen; only his first edit sends them away. An empty draft always shows them.
+  let chromeAway = false;
   let hideTimer = null;
   let hidePending = false;
   let editorFocused = false;
@@ -293,10 +292,12 @@ export function startApp({ root, win = window } = {}) {
     return Boolean(target) && (topbar.contains(target) || actions.contains(target) || sidebar.el.contains(target));
   }
 
-  /** He typed in Write mode: the chrome goes ~2 s later. Only typing starts this, never idling. */
-  function typed(event) {
+  /**
+   * He changed the text in Write mode: the chrome goes ~2 s later. Only edits start this
+   * (arrows, selecting, Ctrl+C don't), never idling.
+   */
+  function edited() {
     if (mode !== 'write' || chromeAway || hidePending) return;
-    if (event?.type === 'keydown' && NOT_TYPING.has(event.key)) return;
     hidePending = true;
     hideTimer = later(() => {
       if (!hidePending) return; // revealed again since (a fake clearTimeout can't cancel)
@@ -469,6 +470,7 @@ export function startApp({ root, win = window } = {}) {
     saveOpen({ doc: docJson, title: titleOf(docJson) });
     clearTimeout(gradeTimer);
     gradeTimer = later(updateGrade, GRADE_DELAY_MS);
+    edited();
     revealIfEmpty(); // he cleared the page: show the controls again
   }
 
@@ -726,15 +728,12 @@ export function startApp({ root, win = window } = {}) {
     panel.hide();
     applyClasses();
   });
-  watchKeyboard(win, (offset, up) => {
+  watchKeyboard(win, (offset) => {
     app.style.setProperty('--kb', `${offset}px`);
     app.classList.toggle('kb-open', offset > KEYBOARD_OPEN_PX);
-    app.classList.toggle('kb-up', up); // Write mode on the phone: the formatting bar needs this
   });
-  // Write mode: typing sends the chrome away; a mouse move, a tap at the top or focus on a
-  // control brings it back
-  mount.addEventListener('keydown', typed);
-  mount.addEventListener('input', typed);
+  // Write mode: an edit sends the chrome away (onDocChange); a mouse move, a tap at the top or
+  // focus on a control brings it back
   doc.addEventListener('pointermove', (event) => {
     if (event.pointerType && event.pointerType !== 'mouse') return;
     const x = Number(event.clientX) || 0;
@@ -762,7 +761,7 @@ export function startApp({ root, win = window } = {}) {
 
   // ---- start ----
 
-  // no fade on the way in: a reload in Write mode opens with the chrome already away
+  // no fades or slides while the page first draws
   app.classList.add('settling');
   const nextFrame = (fn) => (win.requestAnimationFrame ? win.requestAnimationFrame(fn) : later(fn, 0));
   nextFrame(() => nextFrame(() => app.classList.remove('settling')));

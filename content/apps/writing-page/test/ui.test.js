@@ -8,9 +8,8 @@ import { timeAgo, daysLeft, daysLeftText } from '../src/ui/sidebar.js';
 import {
   splitSentence, popoverPosition, fixLabel, createMarkPanel, suggestionText,
 } from '../src/ui/markPanel.js';
-import {
-  keyboardOffset, keyboardUp, FORMAT_BUTTONS, watchWidth,
-} from '../src/ui/toolbar.js';
+import { readFileSync } from 'node:fs';
+import { keyboardOffset, FORMAT_BUTTONS, watchWidth } from '../src/ui/toolbar.js';
 
 const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
@@ -175,10 +174,6 @@ test('keyboard offset and the phone bar buttons', () => {
   assert.equal(keyboardOffset(800, { height: 500, offsetTop: 0 }), 300);
   assert.equal(keyboardOffset(800, { height: 500, offsetTop: 100 }), 200);
   assert.equal(keyboardOffset(800, { height: 800, offsetTop: 0 }), 0);
-  assert.equal(keyboardUp(800, null), false);
-  assert.equal(keyboardUp(800, { height: 500, offsetTop: 0 }), true);
-  assert.equal(keyboardUp(800, { height: 500, offsetTop: 300 }), true, 'the page scrolled up under the keyboard');
-  assert.equal(keyboardUp(800, { height: 760, offsetTop: 0 }), false, 'a browser toolbar is not a keyboard');
   assert.deepEqual(FORMAT_BUTTONS.map((b) => b.cmd), ['h1', 'h2', 'bold', 'bullet', 'ordered', 'undo']);
 });
 
@@ -434,8 +429,15 @@ function startWithText(env) {
   return app;
 }
 
-function typeKey(env, key = 'a') {
-  fire(env.window, env.document.querySelector('.ProseMirror'), 'keydown', { key });
+/** An edit to the text (a heading level change: always a real doc change). */
+let level = 1;
+function edit(app) {
+  level = level === 1 ? 2 : 1;
+  assert.equal(app.editor.exec(`h${level}`), true);
+}
+
+function pressKey(env, key, props = {}) {
+  fire(env.window, env.document.querySelector('.ProseMirror'), 'keydown', { key, ...props });
 }
 
 test('write mode: no grade, the bar shows on an empty draft, and entering Write closes the drafts', async () => {
@@ -446,7 +448,7 @@ test('write mode: no grade, the bar shows on an empty draft, and entering Write 
     assert.equal(gradeHidden(document), true, 'write mode shows no grade');
     assert.equal(chromeHidden(document), false, 'empty draft: the controls stay findable');
     assert.equal(appEl(document).classList.contains('sb-open'), false, 'write mode opens with the drafts closed');
-    typeKey(env);
+    edit(app);
     await env.flush();
     assert.equal(chromeHidden(document), false, 'still empty: the bar stays');
 
@@ -460,16 +462,24 @@ test('write mode: no grade, the bar shows on an empty draft, and entering Write 
   });
 });
 
-test('write mode: typing fades the chrome; a mouse move, a tap at the top or focus brings it back', async () => {
+test('write mode: editing fades the chrome; a mouse move, a tap at the top or focus brings it back', async () => {
   const env = fakeWindow();
   const { document, window } = env;
   await withGlobals(env, async () => {
-    startWithText(env);
+    const app = startWithText(env);
     assert.equal(chromeHidden(document), false);
-    typeKey(env);
+
+    // keys that don't change the text (arrows, Ctrl+C, a key ProseMirror ignored) don't count
+    pressKey(env, 'a');
+    pressKey(env, 'c', { ctrlKey: true });
+    pressKey(env, 'Shift');
+    await env.flush();
+    assert.equal(chromeHidden(document), false, 'no edit, no fade');
+
+    edit(app);
     assert.equal(chromeHidden(document), false, 'not at once: ~2 s after he starts typing');
     await env.flush();
-    assert.equal(chromeHidden(document), true, 'typing sent the bar away');
+    assert.equal(chromeHidden(document), true, 'an edit sent the bar away');
 
     // the mouse moves
     fire(window, document, 'pointermove', { pointerType: 'mouse', clientX: 300, clientY: 300 });
@@ -482,7 +492,7 @@ test('write mode: typing fades the chrome; a mouse move, a tap at the top or foc
     assert.equal(chromeHidden(document), false, 'idle with the bar out: no timer sends it away');
 
     // a finger on the page does not; a tap in the top strip does
-    typeKey(env);
+    edit(app);
     await env.flush();
     assert.equal(chromeHidden(document), true);
     fire(window, document, 'pointermove', { pointerType: 'touch', clientX: 10, clientY: 500 });
@@ -492,17 +502,11 @@ test('write mode: typing fades the chrome; a mouse move, a tap at the top or foc
     assert.equal(chromeHidden(document), false, 'a tap at the top brings the bar back');
 
     // keyboard focus on a bar control (Tab)
-    typeKey(env);
+    edit(app);
     await env.flush();
     assert.equal(chromeHidden(document), true);
-    typeKey(env, 'Shift');
     fire(window, document.querySelector('.toggle button'), 'focusin');
     assert.equal(chromeHidden(document), false, 'focus on the switch brings the bar back');
-
-    // a modifier alone is not typing
-    typeKey(env, 'Shift');
-    await env.flush();
-    assert.equal(chromeHidden(document), false);
   });
 });
 
@@ -511,7 +515,7 @@ test('write mode: a cleared page shows the bar again; Edit mode never fades', as
   const { document } = env;
   await withGlobals(env, async () => {
     const app = startWithText(env);
-    typeKey(env);
+    edit(app);
     await env.flush();
     assert.equal(chromeHidden(document), true);
     app.store.save({ id: app.openId, doc: EMPTY_DOC });
@@ -520,7 +524,7 @@ test('write mode: a cleared page shows the bar again; Edit mode never fades', as
 
     app.store.save({ id: app.openId, doc: TEXT_DOC });
     app.setMode('edit');
-    typeKey(env);
+    edit(app);
     await env.flush();
     assert.equal(chromeHidden(document), false, 'edit mode: the bar stays');
     assert.equal(gradeHidden(document), false, 'edit mode: the grade stays');
@@ -528,20 +532,38 @@ test('write mode: a cleared page shows the bar again; Edit mode never fades', as
   });
 });
 
-test('write mode is remembered: a reload starts faded unless the draft is empty', async () => {
+test('write mode is remembered: a reload opens with the controls, and they fade after his first edit', async () => {
   const env = fakeWindow();
   const { document } = env;
   await withGlobals(env, async () => {
     startWithText(env);
-    startApp({ root: document.getElementById('app'), win: env.win });
-    assert.equal(chromeHidden(document), true, 'reload in Write mode with text: only the text');
+    const again = startApp({ root: document.getElementById('app'), win: env.win });
+    assert.equal(appEl(document).classList.contains('mode-edit'), false, 'still in Write mode');
+    assert.equal(again.editor.hasText(), true);
+    assert.equal(chromeHidden(document), false, 'reload in Write mode: the controls are there to find');
     assert.equal(gradeHidden(document), true);
+    await env.flush();
+    assert.equal(chromeHidden(document), false, 'no fade without an edit');
+    edit(again);
+    await env.flush();
+    assert.equal(chromeHidden(document), true, 'his first edit sends them away');
 
     env.data.set('wp:pref:mode', 'edit');
     startApp({ root: document.getElementById('app'), win: env.win });
     assert.equal(chromeHidden(document), false, 'reload in Edit mode: everything shows');
     assert.equal(appEl(document).classList.contains('sb-open'), true);
   });
+});
+
+test('phone: in Write mode the formatting bar shows whenever the text has focus', () => {
+  const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
+  const phoneCss = css.slice(css.indexOf('@media (max-width: 699.98px)'));
+  const shown = /\.app:not\(\.mode-edit\)\.editor-focus \.format-bar \{([^}]*)\}/.exec(phoneCss);
+  assert.ok(shown, 'a phone rule shows the bar on editor focus alone (no keyboard-height check)');
+  assert.match(shown[1], /visibility: visible/);
+  assert.match(shown[1], /opacity: 1/);
+  assert.doesNotMatch(css, /kb-up/, 'no keyboard-height gate');
+  assert.match(phoneCss, /\.format-bar \{[^}]*translateY\(calc\(-1 \* var\(--kb/, 'still rides above the keyboard');
 });
 
 test('phone: entering Write closes the drafts; the formatting bar follows the text focus', async () => {
@@ -557,10 +579,12 @@ test('phone: entering Write closes the drafts; the formatting bar follows the te
     assert.equal(appEl(document).classList.contains('sb-open'), false, 'entering Write closes the drafts');
 
     const pm = document.querySelector('.ProseMirror');
+    assert.equal(appEl(document).classList.contains('editor-focus'), false, 'not in the text: no bar');
     fire(window, pm, 'focusin');
-    assert.equal(appEl(document).classList.contains('editor-focus'), true);
+    assert.equal(appEl(document).classList.contains('editor-focus'), true, 'in the text: the bar appears');
+    fire(window, document.querySelector('.fmt-h1'), 'focusout', { relatedTarget: pm });
+    assert.equal(appEl(document).classList.contains('editor-focus'), true, 'still in the text');
     fire(window, pm, 'focusout', { relatedTarget: null });
-    assert.equal(appEl(document).classList.contains('editor-focus'), false);
-    assert.equal(appEl(document).classList.contains('kb-up'), false, 'no visualViewport: no keyboard');
+    assert.equal(appEl(document).classList.contains('editor-focus'), false, 'left the text: the bar goes');
   });
 });
