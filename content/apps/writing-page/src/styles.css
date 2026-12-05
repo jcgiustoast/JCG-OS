@@ -176,6 +176,17 @@ button { font: inherit; color: inherit; }
 /* Edit mode only: counts strip, voice message, Check my voice. */
 .app:not(.mode-edit) .edit-only { display: none !important; }
 
+/* Write mode: while he types, only the text shows. The bar, Copy for Notion and the drafts
+   (with the sync status) fade out in place: opacity only, so nothing moves the text or the
+   cursor, and their buttons stay reachable with Tab (focus brings them back). */
+.topbar, .actions, .sidebar { transition: opacity 0.2s ease; }
+.app.chrome-hidden .topbar,
+.app.chrome-hidden .actions,
+.app.chrome-hidden .sidebar { opacity: 0; pointer-events: none; }
+.app.chrome-hidden .topbar:focus-within,
+.app.chrome-hidden .actions:focus-within,
+.app.chrome-hidden .sidebar:focus-within { opacity: 1; pointer-events: auto; }
+
 .strip {
   max-width: 680px;
   margin: 0 auto;
@@ -417,7 +428,7 @@ button { font: inherit; color: inherit; }
     height: auto;
     box-shadow: var(--shadow);
     transform: translateX(-105%);
-    transition: transform 0.2s ease;
+    transition: transform 0.2s ease, opacity 0.2s ease;
     visibility: hidden;
   }
   .app.sb-open .sidebar { transform: none; visibility: visible; }
@@ -453,6 +464,20 @@ button { font: inherit; color: inherit; }
   .fmt:active { background: var(--ui); }
   .fmt-bold { font-weight: 800; }
 
+  /* Write mode: the formatting bar only while the keyboard is up and he is in the text. */
+  .app:not(.mode-edit) .format-bar {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity 0.2s ease, visibility 0s linear 0.2s;
+  }
+  .app:not(.mode-edit).kb-up.editor-focus .format-bar {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transition: opacity 0.2s ease;
+  }
+
   .actions { right: 12px; bottom: calc(60px + env(safe-area-inset-bottom)); }
   .app.kb-open .actions { display: none; }
 
@@ -470,6 +495,8 @@ button { font: inherit; color: inherit; }
   }
 }
 
+.app.settling .sidebar, .app.settling .topbar, .app.settling .actions, .app.settling .format-bar { transition: none !important; }
+
 @media (prefers-reduced-motion: reduce) {
-  .sidebar { transition: none !important; }
+  .sidebar, .topbar, .actions, .format-bar { transition: none !important; }
 }

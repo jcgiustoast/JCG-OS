@@ -37,9 +37,9 @@ A single page, published as a private Claude artifact, installable as a Windows 
 
 ## Goals
 
-1. **Write mode**: a clean page. Headings (H1–H3), bold, italic, bulleted and numbered lists. No marks, no colours. Only the reading grade shows, small, in the corner.
+1. **Write mode**: a clean page. Headings (H1–H3), bold, italic, bulleted and numbered lists. No marks, no colours. Only his text shows while he types: the top bar, Copy for Notion and the drafts fade out, and come back when the mouse moves, he taps the top, or Tab reaches them; no grade in Write mode (Juan, 2026-12-05: "When I click on Write, I don't want to see any distraction").
 2. **Edit mode**: the same text with marks on. Clicking a mark shows his sentence, why it's flagged, and a suggestion. He fixes it or ignores it (dismiss).
-3. **Reading grade**, always visible, updating as he types. Target for posts: 6–8 (Hemingway's ceiling is 9). Shown with a plain label ("Good", "Hard", "Very hard").
+3. **Reading grade**, visible in Edit mode, updating as he types. Target for posts: 6–8 (Hemingway's ceiling is 9). Shown with a plain label ("Good", "Hard", "Very hard").
 4. **Instant marks** (rule-based, computed in the page, no Claude call):
    - Hemingway's: hard-to-read sentences (yellow), very-hard sentences (red), filler/weak words like "very", "really", "actually", "just" (blue), passive voice (green), fancy words with a plain alternative, e.g. "utilize" → "use" (purple-ish / distinct colour).
    - Juan's own: long dashes (em/en dash used as a break; zero is the target for posts), corporate verbs ("leverage", "align", "optimize", "synergy", "streamline", etc.), lists of three that sound too neat (heuristic: "X, Y, and Z" triplets of similar-length items).

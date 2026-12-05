@@ -2,6 +2,8 @@
 // (Check my voice) and the desktop install button, and lays it out for desktop (hideable
 // sidebar, popover) and phone (< 700px: overlay sidebar, bottom sheet, formatting bar that
 // rides above the keyboard). Every capability may be missing: the page then works local-only.
+// Write mode is only his text: the bar, Copy for Notion and the drafts fade out while he types
+// and come back when the mouse moves, a tap lands at the top, or focus reaches them.
 import { createStore, titleOf, newDraftId } from '../store/drafts.js';
 import { sameDoc } from '../store/merge.js';
 import { createEditor } from '../editor/editor.js';
@@ -12,14 +14,19 @@ import { runVoiceCheck } from '../voice/voiceCheck.js';
 import { h, icon, openModal } from './dom.js';
 import { createSidebar, confirmDelete } from './sidebar.js';
 import { createMarkPanel } from './markPanel.js';
-import { createFormatBar, watchKeyboard, watchWidth } from './toolbar.js';
+import {
+  createFormatBar, watchKeyboard, watchWidth, KEYBOARD_OPEN_PX,
+} from './toolbar.js';
 
 const PHONE_QUERY = '(max-width: 699.98px)';
 const LOADING_MS = 10000;
 const RETRY_MS = 30000;
 const GRADE_DELAY_MS = 200;
 const COPIED_MS = 2000;
-const KEYBOARD_OPEN_PX = 80;
+const CHROME_HIDE_MS = 2000; // Write mode: the bar fades this long after he starts typing
+const TOP_STRIP_PX = 56; // a tap this close to the top brings the bar back
+const POINTER_MOVE_PX = 2; // smaller moves (or none: a scroll's echo) don't count
+const NOT_TYPING = new Set(['Shift', 'Control', 'Alt', 'Meta', 'Tab', 'Escape', 'CapsLock']);
 const NO_RETRY = new Set(['revoked', 'not_granted', 'capability_disabled', 'too_large']);
 const MENU_ICON = ['M4 7h16', 'M4 12h16', 'M4 17h16'];
 
@@ -168,7 +175,16 @@ export function startApp({ root, win = window } = {}) {
   let mode = pref('mode', 'write') === 'edit' ? 'edit' : 'write';
   const phoneQuery = win.matchMedia ? win.matchMedia(PHONE_QUERY) : null;
   let phone = Boolean(phoneQuery?.matches);
-  let sidebarOpen = !phone && pref('sidebar', 'open') !== 'closed';
+  // Write mode opens with the drafts closed; Edit mode with them as he left them (desktop)
+  const sidebarDefault = () => !phone && mode === 'edit' && pref('sidebar', 'open') !== 'closed';
+  let sidebarOpen = sidebarDefault();
+  // Write mode: the bar etc. are away (faded) while he types. A reload in Write mode starts
+  // faded; an empty draft always shows them so he can find the controls.
+  let chromeAway = mode === 'write';
+  let hideTimer = null;
+  let hidePending = false;
+  let editorFocused = false;
+  let lastPointer = null;
   let sample = null;
   let desktop = null;
   let voiceRun = null;
@@ -191,12 +207,13 @@ export function startApp({ root, win = window } = {}) {
   const editBtn = h('button', { type: 'button', text: 'Edit', onclick: () => setMode('edit') });
   const gradeNum = h('span', { class: 'grade-num' });
   const gradeWord = h('span', { class: 'grade-label' });
+  const gradeBox = h('div', { class: 'grade', title: 'Aim for 6–8' }, gradeNum, gradeWord);
   const topbar = h(
     'header',
     { class: 'topbar' },
     h('div', { class: 'tb-left' }, menuBtn),
     h('div', { class: 'toggle', role: 'group', 'aria-label': 'Mode' }, writeBtn, editBtn),
-    h('div', { class: 'grade', title: 'Aim for 6–8' }, gradeNum, gradeWord),
+    gradeBox,
   );
   const counts = h('div', { class: 'counts' });
   const voiceMsg = h('div', { class: 'voice-msg', role: 'status', hidden: true });
@@ -245,9 +262,54 @@ export function startApp({ root, win = window } = {}) {
     app.classList.toggle('mode-edit', mode === 'edit');
     app.classList.toggle('phone', phone);
     app.classList.toggle('sb-open', sidebarOpen);
+    app.classList.toggle('editor-focus', editorFocused);
+    gradeBox.hidden = mode !== 'edit'; // Write mode shows only his text, never the grade
     menuBtn.setAttribute('aria-expanded', String(sidebarOpen));
     writeBtn.setAttribute('aria-pressed', String(mode === 'write'));
     editBtn.setAttribute('aria-pressed', String(mode === 'edit'));
+    syncChrome();
+  }
+
+  // ---- Write mode: the chrome fades while he types ----
+
+  function syncChrome() {
+    app.classList.toggle('chrome-hidden', mode === 'write' && chromeAway);
+  }
+
+  function cancelHide() {
+    hidePending = false;
+    clearTimeout(hideTimer);
+  }
+
+  function revealChrome() {
+    cancelHide();
+    if (!chromeAway) return;
+    chromeAway = false;
+    syncChrome();
+  }
+
+  /** Focus is on the bar, Copy for Notion or the drafts: they stay (Tab got him there). */
+  function chromeHasFocus(target = doc.activeElement) {
+    return Boolean(target) && (topbar.contains(target) || actions.contains(target) || sidebar.el.contains(target));
+  }
+
+  /** He typed in Write mode: the chrome goes ~2 s later. Only typing starts this, never idling. */
+  function typed(event) {
+    if (mode !== 'write' || chromeAway || hidePending) return;
+    if (event?.type === 'keydown' && NOT_TYPING.has(event.key)) return;
+    hidePending = true;
+    hideTimer = later(() => {
+      if (!hidePending) return; // revealed again since (a fake clearTimeout can't cancel)
+      hidePending = false;
+      if (mode !== 'write' || !editor?.hasText() || chromeHasFocus()) return;
+      chromeAway = true;
+      syncChrome();
+    }, CHROME_HIDE_MS);
+  }
+
+  /** An empty draft keeps the chrome on screen. */
+  function revealIfEmpty() {
+    if (!editor?.hasText()) revealChrome();
   }
 
   function setSidebar(next) {
@@ -262,6 +324,8 @@ export function startApp({ root, win = window } = {}) {
     setPref('mode', mode);
     panel.hide();
     editor?.setMode(mode);
+    sidebarOpen = sidebarDefault(); // Write: closed (desktop and phone); Edit: as he left it
+    revealChrome(); // he just clicked the switch: the bar stays until he types
     applyClasses();
   }
 
@@ -357,6 +421,7 @@ export function startApp({ root, win = window } = {}) {
     }
     updateGrade();
     queueSidebar();
+    revealIfEmpty();
     if (hadFocus) editor?.focus();
   }
 
@@ -368,6 +433,7 @@ export function startApp({ root, win = window } = {}) {
     mountEditor(null);
     updateGrade();
     queueSidebar();
+    revealChrome();
   }
 
   function openFallback() {
@@ -403,6 +469,7 @@ export function startApp({ root, win = window } = {}) {
     saveOpen({ doc: docJson, title: titleOf(docJson) });
     clearTimeout(gradeTimer);
     gradeTimer = later(updateGrade, GRADE_DELAY_MS);
+    revealIfEmpty(); // he cleared the page: show the controls again
   }
 
   /** The store changed: redraw the list and, if another device's version of the open draft won, show it. */
@@ -655,18 +722,50 @@ export function startApp({ root, win = window } = {}) {
   win.addEventListener('pagehide', () => store.flushAll());
   phoneQuery?.addEventListener?.('change', (event) => {
     phone = event.matches;
-    sidebarOpen = !phone && pref('sidebar', 'open') !== 'closed';
+    sidebarOpen = sidebarDefault();
     panel.hide();
     applyClasses();
   });
-  watchKeyboard(win, (offset) => {
+  watchKeyboard(win, (offset, up) => {
     app.style.setProperty('--kb', `${offset}px`);
     app.classList.toggle('kb-open', offset > KEYBOARD_OPEN_PX);
+    app.classList.toggle('kb-up', up); // Write mode on the phone: the formatting bar needs this
+  });
+  // Write mode: typing sends the chrome away; a mouse move, a tap at the top or focus on a
+  // control brings it back
+  mount.addEventListener('keydown', typed);
+  mount.addEventListener('input', typed);
+  doc.addEventListener('pointermove', (event) => {
+    if (event.pointerType && event.pointerType !== 'mouse') return;
+    const x = Number(event.clientX) || 0;
+    const y = Number(event.clientY) || 0;
+    const prev = lastPointer;
+    lastPointer = { x, y };
+    if (!prev || Math.abs(x - prev.x) + Math.abs(y - prev.y) < POINTER_MOVE_PX) return;
+    revealChrome();
+  }, { passive: true });
+  doc.addEventListener('pointerdown', (event) => {
+    if (Number(event.clientY) <= TOP_STRIP_PX) revealChrome();
+  }, true);
+  doc.addEventListener('focusin', (event) => {
+    if (chromeHasFocus(event.target)) revealChrome();
+    editorFocused = mount.contains(event.target);
+    app.classList.toggle('editor-focus', editorFocused);
+  });
+  doc.addEventListener('focusout', (event) => {
+    if (!event.relatedTarget || !mount.contains(event.relatedTarget)) {
+      editorFocused = false;
+      app.classList.toggle('editor-focus', false);
+    }
   });
   win.setInterval(queueSidebar, 60 * 1000); // keeps "edited 5m ago" honest
 
   // ---- start ----
 
+  // no fade on the way in: a reload in Write mode opens with the chrome already away
+  app.classList.add('settling');
+  const nextFrame = (fn) => (win.requestAnimationFrame ? win.requestAnimationFrame(fn) : later(fn, 0));
+  nextFrame(() => nextFrame(() => app.classList.remove('settling')));
   store = createStore({ local: storage });
   store.onChange(onStoreChange);
   store.onStatus(onStatus);

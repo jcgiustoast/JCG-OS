@@ -176,6 +176,8 @@ export function createEditor(mount, {
     },
     getDoc: () => view.state.doc.toJSON(),
     plainBlocks: () => blockTexts(view.state.doc),
+    /** Any non-blank text at all (an empty heading or list still counts as empty). */
+    hasText: () => /\S/.test(view.state.doc.textContent),
     exec(cmd) {
       const command = COMMANDS[cmd];
       if (!command) return false;
