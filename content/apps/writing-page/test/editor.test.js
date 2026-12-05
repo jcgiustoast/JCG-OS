@@ -450,6 +450,18 @@ test('applyFixSettled does nothing if the committed word changed the marked text
   assert.equal(view.result, false);
 });
 
+test('applyFixSettled reads the tapped position late, so a mapped tap still picks the tapped copy', () => {
+  const { view, opts, tick } = composingView('We utilize it and utilize it.');
+  const mark = markOf(view.state, 'fancy');
+  const spot = { pos: drawn(view.state, 'fancy')[1].from + 1 }; // he tapped the second one
+  const track = (tr) => { spot.pos = tr.mapping.map(spot.pos); view.state = view.state.apply(tr); };
+  applyFixSettled(view, mark, () => spot.pos, opts);
+  track(view.state.tr.insertText('Hi. ', 1)); // the keyboard's word lands before both copies
+  view.composing = false;
+  tick();
+  assert.deepEqual(texts(view.state), ['Hi. We utilize it and use it.']);
+});
+
 test('applyFixSettled gives up, unchanged, if the keyboard never finishes', () => {
   const { view, opts, tick } = composingView('We utilize this.');
   applyFixSettled(view, markOf(view.state, 'fancy'), null, opts);

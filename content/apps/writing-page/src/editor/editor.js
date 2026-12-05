@@ -147,9 +147,12 @@ export function createEditor(mount, {
     plugins: [rules(), keys(), keymap(baseKeymap), history(), marks.plugin, placeholderPlugin()],
   });
 
+  const spots = new Set(); // tapped positions of fixes waiting for the keyboard, kept mapped
+
   const view = new EditorView(mount, {
     state,
     dispatchTransaction(tr) {
+      if (tr.docChanged) for (const s of spots) if (s.pos != null) s.pos = tr.mapping.map(s.pos);
       const next = view.state.apply(tr);
       view.updateState(next);
       if (tr.docChanged) onChange?.(next.doc.toJSON());
@@ -188,13 +191,19 @@ export function createEditor(mount, {
      * While the phone keyboard is mid-word it first lets the word commit ('pending'), then applies.
      */
     applyFix(mark) {
-      return applyFixSettled(view, mark, marks.clickedAt(mark), {
+      const spot = { pos: marks.clickedAt(mark) };
+      spots.add(spot);
+      const result = applyFixSettled(view, mark, () => spot.pos, {
         dispatch(tr) {
+          spots.delete(spot);
           view.dispatch(closeHistory(tr));
           view.dispatch(closeHistory(view.state.tr)); // typing next starts its own undo step
           view.focus();
         },
+        done: () => spots.delete(spot),
       });
+      if (result !== 'pending') spots.delete(spot);
+      return result;
     },
     focus: () => view.focus(),
     destroy: () => view.destroy(),

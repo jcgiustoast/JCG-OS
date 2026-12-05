@@ -101,14 +101,21 @@ export function voiceFix(suggestion) {
 
 const INSTRUCTION = /^(?:cut|say|use|try|avoid|replace|remove|drop|make|keep)\b\s+\S/i;
 
-/** A capital that must stay: "I", "I'm", an acronym, or a name-like word (iPhone, McKinsey). */
-const keepsCapital = (word) => /^I(?:'[a-z]+)?$/.test(word) || /^\p{Lu}{2,}/u.test(word) || /^\p{L}\p{Ll}*\p{Lu}/u.test(word);
+/**
+ * Everyday words that only carry a capital because Claude started its suggestion with one.
+ * Any other capitalized first word (Meta, Shopify, I, AOV) is kept as written.
+ */
+const COMMON = new Set(`a an the and but so or nor yet then than because when while if though although
+  it they we you he she them us him this that these those there here just also only even still
+  not no more most less every all some any each our their my your its his her to in on at for
+  with of by from into about as is are was were be been being do does did can could will would
+  should shall may might must have has had what which who how why where`.split(/\s+/));
 
 /**
  * The cleaned suggestion fitted to the phrase's edges, or null when it reads like an instruction
- * or is far longer than the phrase. Not at a sentence start: first letter lower-case (except
- * "I", acronyms and names he already capitalized in the phrase). Trailing . ! ? kept to exactly
- * one when the phrase ends with one, dropped when it doesn't.
+ * or is far longer than the phrase. Not at a sentence start: the first word goes lower-case only
+ * if it is an everyday word (And, The), never a name. Trailing . ! ? kept to exactly one when the
+ * phrase ends with one, dropped when it doesn't.
  */
 function fitFix(fix, phrase, opensSentence) {
   if (fix == null || INSTRUCTION.test(fix) || fix.length > 3 * Math.max(phrase.length, 4)) return null;
@@ -116,7 +123,7 @@ function fitFix(fix, phrase, opensSentence) {
   const first = s.match(/^[\p{L}'’]+/u)?.[0] ?? '';
   if (opensSentence) {
     s = s.charAt(0).toUpperCase() + s.slice(1);
-  } else if (first && !keepsCapital(first) && !phrase.split(/[^\p{L}'’]+/u).includes(first)) {
+  } else if (COMMON.has(first) || (/^\p{Lu}\p{Ll}*$/u.test(first) && COMMON.has(first.toLowerCase()))) {
     s = s.charAt(0).toLowerCase() + s.slice(1);
   }
   const end = phrase.match(/[.!?…]$/)?.[0];

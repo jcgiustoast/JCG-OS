@@ -36,12 +36,14 @@ const MAX_WAITS = 10;
  * commits its word, waits until that is read in, re-checks the words under the mark, then applies
  * (or does nothing if they changed); returns 'pending' and calls done(applied) at the end.
  * `dispatch(tr)` sends a built transaction (the editor adds the undo-step boundaries).
+ * `near` is the tapped position, or a function giving it: the editor passes one that it maps
+ * through every change made while waiting, so the tapped copy of a repeated word stays the one.
  */
 export function applyFixSettled(view, mark, near, {
   dispatch, done, later = (fn, ms) => setTimeout(fn, ms),
 }) {
   const run = () => {
-    const tr = fixTransaction(view.state, mark, near);
+    const tr = fixTransaction(view.state, mark, typeof near === 'function' ? near() : near);
     if (tr) dispatch(tr);
     return Boolean(tr);
   };

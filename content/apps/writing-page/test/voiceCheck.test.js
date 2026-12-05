@@ -138,12 +138,22 @@ test('voice fix matches the phrase edges: case and end punctuation', () => {
   assert.equal(fixFor('We like Shopify a lot.', 'Shopify a lot', 'Shopify more'), 'Shopify more', 'a name from the phrase kept');
 });
 
+test('voice fix mid-sentence: only everyday words lose their capital, names keep it', () => {
+  const mid = (suggestion) => fixFor('It is fast, not slow.', 'not slow', suggestion);
+  assert.equal(mid('Meta ads'), 'Meta ads');
+  assert.equal(mid('Shopify speed'), 'Shopify speed');
+  assert.equal(mid('And cheap'), 'and cheap');
+  assert.equal(mid('The cheap one'), 'the cheap one');
+  assert.equal(mid('It flies'), 'it flies');
+  assert.equal(mid('I think'), 'I think');
+});
+
 test('voice fix: old unstamped marks and instruction-like suggestions get no button', () => {
   assert.equal(fixFor('It is fast, not slow.', 'not slow', 'and cheap', {}), null, 'saved before the prompt change');
   assert.equal(fixFor('It is fast, not slow.', 'not slow', 'Say it plainly.'), null);
   assert.equal(fixFor('It is fast, not slow.', 'not slow', 'Cut the hedge'), null);
   assert.equal(fixFor('It is fast, not slow.', 'not slow', 'Try saying cheap'), null);
-  assert.equal(fixFor('It is fast, not slow.', 'not slow', 'Use'), 'use', 'one word is a replacement, not an instruction');
+  assert.equal(fixFor('It is fast, not slow.', 'not slow', 'use'), 'use', 'one word is a replacement, not an instruction');
   assert.equal(fixFor('It is fast, not slow.', 'not slow', 'and cheap, which matters a lot to every buyer'), null, 'far longer than the phrase');
   const r = parseVoiceResult([item('It is fast, not slow.', 'not slow')], ['It is fast, not slow.']);
   assert.equal(r.marks[0].v, 2, 'new runs are stamped');
