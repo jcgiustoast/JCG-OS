@@ -530,6 +530,12 @@ export function startApp({ root, win = window } = {}) {
   }
 
   async function refreshInstall() {
+    // Inside the installed app's own window the desktop API carries `window`; never offer
+    // to install the app from inside the app.
+    if (desktop?.window) {
+      sidebar.setInstall(false);
+      return;
+    }
     let state = null;
     try {
       state = await desktop?.install?.state?.();

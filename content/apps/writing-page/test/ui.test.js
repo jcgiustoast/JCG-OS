@@ -368,6 +368,22 @@ test('app: with claude present it syncs, subscribes once, and shows voice + inst
   });
 });
 
+test('app: inside the installed app window there is no install button', async () => {
+  const env = fakeWindow();
+  const { win, document } = env;
+  const caps = {
+    desktop: { window: {}, install: { state: async () => 'available', request: async () => {} } },
+  };
+  win.claude = { use: async (name) => caps[name] ?? null };
+  await withGlobals(env, async () => {
+    startApp({ root: document.getElementById('app'), win });
+    await env.flush();
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    await env.flush();
+    assert.equal(document.querySelector('.sb-foot button').hasAttribute('hidden'), true);
+  });
+});
+
 test('app: a refused local save shows in the sidebar and the text stays on screen', async () => {
   const env = fakeWindow();
   const { win, document } = env;
