@@ -27,10 +27,10 @@ A session can't see the main chat or the other sessions. Its brief carries every
 - **The piece:** platform(s), post time, the Notion row ID, and which skill makes it (`/content` rules, `figma-post`, `video-edit`).
 - **The source:** a file path, a Notion page ID, or Juan's take quoted word for word. Text he already approved goes in word for word, marked "do not change without Juan's yes".
 - **Hard limits:** the Step 2 firewall in `.claude/commands/content.md`. No Mars Men numbers, tests or implementations. No ASTEROI or client names or numbers. No men's-health, supplement or protein brands. No Meta ads advice.
-- **Who writes what:** Juan writes sources. Claude corrects one suggestion at a time, adapts his sentences and adds nothing. Nothing is posted or marked Ready without his yes.
+- **Who writes what:** Juan writes sources. Claude corrects one suggestion at a time, adapts his sentences and adds nothing. Nothing is posted or marked Ready without his yes; his approval of the post's text and media is that yes (2026-12-02, checks in `.claude/commands/content.md` → Status).
 - **The voice check:** before showing anything, check it against `~/.claude/skills/humanize/references/juan-voice.md`. No dashes. No neat sets of three matching lines. No slogan endings. His connector words ("Meaning,", "Also,", "So,") are welcome. Keep his rewrites word for word.
 - **Plain Speech,** with one bolded question per message.
-- **Done means:** what Juan must approve, and which status the Notion row moves to on his word (Drafting or Ready). Evening slots go through the scheduler, never by hand.
+- **Done means:** what Juan must approve, and the Notion row goes to Ready once he has approved the text and media (Drafting until then). Evening slots go through the scheduler, never by hand.
 
 Never make one session depend on another: no "after the carousel session finishes", no shared draft files. If two pieces share a source, give each session its own copy of the source in its brief.
 

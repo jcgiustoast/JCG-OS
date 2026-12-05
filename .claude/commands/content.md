@@ -273,7 +273,7 @@ If Juan approves the piece, file it to the Notion Content DB with the **Notion c
 | `Platform` | One or more of LinkedIn, Twitter, Threads, Instagram, TikTok, YouTube, Blog |
 | `Format` | One of the fourteen: Ranking, Pages worth stealing, Checklist, Brand study, Yearly tutorial, Free course, Life-lesson list, Learning diary, Resource, Contrarian take, Quote reaction, Live brand fix, Notes list, Brand verdict |
 | `Type` | The shape of the post if one fits (Thread, Carousel, Short, YouTube Video, Infographic, Personal Post…) |
-| `Status` | `Drafting` (Juan moves it to `Ready` himself once the media is attached and it passes the platform limits check) |
+| `Status` | `Drafting` until done. Juan's approval of the post's text and its media (if it has any) is the go-ahead for `Ready`, no second question (Juan, 2026-12-02, all posts). Claude then attaches the media, checks the limits, the date and that the slot is free on that platform, sets `Ready` last (the scheduler takes the row at once) and tells Juan. Anything missing, changed since he approved, or a taken slot: stop and ask. Nothing is ever `Ready` without that approval |
 | `Date` | The posting slot Juan approved in the Sunday plan, as a Madrid date and time (`date:Date:is_datetime` = 1). This is the time the scheduler posts at. A 01:00 slot is the night after its day (Monday's 01:00 = Tuesday 01:00). |
 | `Source piece` | Source row URL (platform rows only) |
 | `Notes` | Hook pattern used, plus the wiki pages and articles it draws on, by name |
