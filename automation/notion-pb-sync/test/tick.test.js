@@ -80,8 +80,8 @@ describe('tick — Ready → Scheduled happy path', () => {
     }))
   })
 
-  it('marks row Failed when Twitter exceeds 280 chars', async () => {
-    const long = 'x'.repeat(281)
+  it('marks row Failed when Twitter exceeds 25,000 chars', async () => {
+    const long = 'x'.repeat(25001)
     const row = makeRow({ platforms: ['Twitter'] })
     const blocks = [{ type: 'paragraph', paragraph: { rich_text: [{ plain_text: long }] } }]
     const notion = fakeNotion({ activeRows: [row], blocks })
@@ -580,8 +580,8 @@ describe('tick — X links go to the first comment', () => {
     expect(pb.createPost.mock.calls[0][0].platform_configurations).toBeUndefined()
   })
 
-  it('checks the 280 limit on the X text after the link is moved out', async () => {
-    const text = 'x'.repeat(270) + ' https://jcgiusto.com/a-long-guide-path'
+  it('checks the X limit on the X text after the link is moved out', async () => {
+    const text = 'x'.repeat(24990) + ' https://jcgiusto.com/a-long-guide-path'
     const row = makeRow({ platforms: ['Twitter'] })
     const notion = fakeNotion({ activeRows: [row], blocks: [para(text)] })
     const pb = fakePb()

@@ -1,5 +1,7 @@
+// Juan's X account has X Premium, which Post Bridge allows up to 25,000 chars
+// (its has_x_premium flag). Without Premium this would be 280.
 const PLATFORM_LIMITS = {
-  Twitter: 280
+  Twitter: 25000
 }
 
 function extractPlainText(richText) {

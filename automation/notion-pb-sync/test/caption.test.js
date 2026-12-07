@@ -80,16 +80,21 @@ describe('validateForPlatforms', () => {
     expect(result.ok).toBe(true)
   })
 
-  it('fails Twitter when over 280 chars', () => {
-    const longCaption = 'x'.repeat(281)
+  // Juan's X account has X Premium: Post Bridge allows 25,000 chars (has_x_premium).
+  it('fails Twitter when over 25,000 chars', () => {
+    const longCaption = 'x'.repeat(25001)
     const result = validateForPlatforms(longCaption, ['Twitter'])
     expect(result.ok).toBe(false)
-    expect(result.reason).toMatch(/Twitter.*280/)
+    expect(result.reason).toMatch(/Twitter.*25000/)
   })
 
-  it('passes 280-char caption on Twitter', () => {
-    const exactly280 = 'x'.repeat(280)
-    expect(validateForPlatforms(exactly280, ['Twitter']).ok).toBe(true)
+  it('passes a 25,000-char caption on Twitter', () => {
+    const exactlyLimit = 'x'.repeat(25000)
+    expect(validateForPlatforms(exactlyLimit, ['Twitter']).ok).toBe(true)
+  })
+
+  it('passes a long X post (over 280 chars) on Twitter', () => {
+    expect(validateForPlatforms('x'.repeat(1116), ['Twitter']).ok).toBe(true)
   })
 
   it('allows long captions when Twitter not selected', () => {
