@@ -53,6 +53,12 @@ def test_normalize_tiktok_and_youtube():
     assert yt["transcript"].startswith("Hello there folks")
 
 
+def test_date_only_and_bad_dates_are_safe():
+    p = pull.normalize("youtube", {**YT_ITEM, "date": "2026-11-10"}, "max")
+    assert p["date"] == "2026-11-10T00:00:00+00:00"
+    assert pull.normalize("x", {**X_ITEM, "createdAt": "not a date"}, "max")["date"] == ""
+
+
 def test_normalize_missing_numbers_is_zero():
     p = pull.normalize("x", {**X_ITEM, "likeCount": None, "retweetCount": "", "replyCount": None,
                              "quoteCount": None}, "max")
@@ -91,6 +97,14 @@ def test_merge_repeats_keeps_best_and_lists_other_links():
     assert len(merged) == 2
     best = next(p for p in merged if p["url"] == "li1")
     assert best["also_on"] == ["x1"]
+
+
+def test_merge_repeats_ignores_a_sign_off_every_caption_shares():
+    bio = "\nYo! I'm Max. 5 years ago I got into ecommerce through running my own online store and loved it"
+    hooks = ["Our highest open rates this year came from these", "10 videos I'd watch to build a brand",
+             "The welcome flow nobody talks about", "Why I stopped sending newsletters"]
+    posts = [{**_post(f"ig{i}", 1, platform="instagram"), "text": h + bio, "score": 1 + i} for i, h in enumerate(hooks)]
+    assert len(pull.merge_repeats(posts)) == 4
 
 
 def test_merge_repeats_never_merges_different_creators():

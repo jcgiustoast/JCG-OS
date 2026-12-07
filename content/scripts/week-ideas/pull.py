@@ -55,12 +55,13 @@ def _iso(v):
         return datetime.fromtimestamp(v / 1000 if v > 1e11 else v, timezone.utc).isoformat()
     s = str(v)
     try:
-        return datetime.fromisoformat(s.replace("Z", "+00:00")).isoformat()
+        d = datetime.fromisoformat(s.replace("Z", "+00:00"))
     except ValueError:
         try:
-            return parsedate_to_datetime(s).isoformat()
+            d = parsedate_to_datetime(s)
         except (TypeError, ValueError):
-            return s
+            return ""
+    return (d if d.tzinfo else d.replace(tzinfo=timezone.utc)).isoformat()
 
 
 def _srt_text(subs):
@@ -135,17 +136,38 @@ def score(post, history):
     return round(post["metric"] / med, 2) if med else float(post["metric"])
 
 
-def _words(text):
-    return set(re.findall(r"[a-z0-9']+", (text or "").lower())[:40])
+def _line_key(line):
+    return " ".join(re.findall(r"[a-z0-9']+", line.lower()))
+
+
+def _words(text, common=frozenset()):
+    """First 40 words, leaving out lines the creator repeats under many posts (a bio, a sign-off)."""
+    kept = [ln for ln in (text or "").splitlines() if _line_key(ln) and _line_key(ln) not in common]
+    return set(re.findall(r"[a-z0-9']+", " ".join(kept).lower())[:40])
+
+
+def _common_lines(posts):
+    """Lines that appear in 3+ posts of the same creator."""
+    seen = {}
+    for p in posts:
+        for key in {_line_key(ln) for ln in (p.get("text") or "").splitlines() if _line_key(ln)}:
+            seen.setdefault((p["creator"], key), set()).add(p["url"])
+    out = {}
+    for (creator, key), urls in seen.items():
+        if len(urls) >= 3:
+            out.setdefault(creator, set()).add(key)
+    return out
 
 
 def merge_repeats(posts):
     """Same creator, same idea on several platforms -> keep the best-scoring one."""
+    common = _common_lines(posts)
     kept = []
     for p in sorted(posts, key=lambda p: p.get("score", 0), reverse=True):
-        w = _words(p.get("text"))
+        c = frozenset(common.get(p["creator"], ()))
+        w = _words(p.get("text"), c)
         for k in kept:
-            kw = _words(k.get("text"))
+            kw = _words(k.get("text"), c)
             if k["creator"] == p["creator"] and w and kw and len(w & kw) / len(w | kw) >= 0.5:
                 k.setdefault("also_on", []).append(p["url"])
                 break
@@ -240,6 +262,7 @@ def main(argv=None):
     ap.add_argument("--baseline", action="store_true", help="ask for >=30 posts to set each usual")
     ap.add_argument("--estimate", action="store_true", help="print the cost and stop")
     ap.add_argument("--top", type=int, default=15)
+    ap.add_argument("--refresh", action="store_true", help="fetch again even if today's raw file exists")
     a = ap.parse_args(argv)
 
     creators = json.loads((HERE / "creators.json").read_text(encoding="utf-8"))["creators"]
@@ -262,13 +285,17 @@ def main(argv=None):
     fresh, seen, gaps, spent = [], [], [], 0.0
     for key, platform, account, n in runs:
         actor = ACTORS[platform][0]
-        try:
-            items, cost = run_actor(actor, actor_input(platform, account, n, since.strftime("%Y-%m-%d")), token)
-        except Exception as e:  # one failed scraper must not stop the rest
-            gaps.append(f"{key} {platform}: {e}")
-            continue
-        spent += cost
-        (DATA / f"{stamp}-{key}-{platform}.json").write_text(json.dumps(items, indent=1), encoding="utf-8")
+        raw = DATA / f"{stamp}-{key}-{platform}.json"
+        if raw.exists() and not a.refresh:  # rerun the same day: reuse, don't pay twice
+            items = json.loads(raw.read_text(encoding="utf-8"))
+        else:
+            try:
+                items, cost = run_actor(actor, actor_input(platform, account, n, since.strftime("%Y-%m-%d")), token)
+            except Exception as e:  # one failed scraper must not stop the rest
+                gaps.append(f"{key} {platform}: {e}")
+                continue
+            spent += cost
+            raw.write_text(json.dumps(items, indent=1), encoding="utf-8")
         posts = [p for p in (normalize(platform, i, key) for i in items) if p and p["url"]]
         if not posts:
             gaps.append(f"{key} {platform}: no posts returned")
