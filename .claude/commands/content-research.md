@@ -59,9 +59,9 @@ curl -s -X POST "https://api.apify.com/v2/acts/apimaestro~linkedin-profile-posts
 
 | Creator | Twitter Handle | LinkedIn Username | Niche | Priority |
 |---------|---------------|-------------------|-------|----------|
-| Taylor Holiday | TaylorHoliday | taylor-holiday-ctc | DTC growth, CTC/SEAN, forecasting | High |
-| Nick Sharma | nicaboricua | nicksharma | DTC growth, retention, newsletter | High |
-| Cody Plofker | cikimaker | cikimaker | DTC CMO, eComm finance, Meta Ads | Medium |
+| Taylor Holiday | TaylorHoliday | -- (not found yet) | DTC growth, CTC/SEAN, forecasting | High |
+| Nik Sharma | mrsharma | -- (not found yet) | DTC growth, retention, newsletter | High |
+| Cody Plofker | codyplof | cody-plofker | DTC CMO, eComm finance, Meta Ads | Medium |
 | Barry Hott | barryhott | -- | Creative strategy, DTC ads | Medium |
 | Dara Denney | daradenney | -- | Creative strategy, performance | Medium |
 
@@ -71,11 +71,11 @@ curl -s -X POST "https://api.apify.com/v2/acts/apimaestro~linkedin-profile-posts
 
 | Topic | Best Creators to Scrape |
 |-------|------------------------|
-| LTV, subscription economics | Taylor Holiday, Nick Sharma |
+| LTV, subscription economics | Taylor Holiday, Nik Sharma |
 | CRO, experimentation | Taylor Holiday, Cody Plofker |
 | Profitability, unit economics | Taylor Holiday, Cody Plofker |
 | Metrics, measurement | Taylor Holiday |
-| Retention, churn | Nick Sharma |
+| Retention, churn | Nik Sharma |
 | General DTC landscape | All |
 
 ---
