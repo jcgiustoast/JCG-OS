@@ -373,11 +373,14 @@ describe('tick — edit propagation (Synced Edit Token)', () => {
     const notion = fakeNotion({ activeRows: [row], blocks })
     const pb = fakePb()
     pb.getPost = vi.fn(async () => ({ id: 'pb_media', status: 'scheduled' }))
+    pb.createUploadUrl = vi.fn(async () => ({ media_id: 'm_new', upload_url: 'https://up/1' }))
+    pb.uploadMedia = vi.fn(async () => ({}))
+    const fetchImpl = vi.fn(async () => ({ ok: true, headers: { get: () => 'image/jpeg' }, arrayBuffer: async () => new ArrayBuffer(4) }))
 
-    await tick({ notion, pb, accountMap: ACCOUNT_MAP, fetchImpl: vi.fn() })
+    await tick({ notion, pb, accountMap: ACCOUNT_MAP, fetchImpl })
 
-    expect(pb.updatePost).toHaveBeenCalled()
-    const newToken = computeEditToken('Stable caption', '2026-06-01T12:00:00.000Z', [25903], ['new.jpg'])
+    expect(pb.updatePost).toHaveBeenCalledWith('pb_media', expect.objectContaining({ media: ['m_new'] }))
+    const newToken = syncToken('Stable caption', '2026-06-01T12:00:00.000Z', [25903], ['new.jpg'])
     expect(notion.updateRow).toHaveBeenCalledWith('page_media', expect.objectContaining({
       'Synced Edit Token': { rich_text: [{ text: { content: newToken } }] }
     }))
@@ -700,5 +703,213 @@ describe('tick — carousels and infographics need their slides', () => {
     expect(notion.updateRow).toHaveBeenCalledWith('page_s', expect.objectContaining({
       Status: { select: { name: 'Failed' } }
     }))
+  })
+})
+
+// Stored token for a row with pictures: "<edit token> m:<picture names key>".
+// Rows without pictures keep the plain edit token, as before.
+function mediaKey(names) {
+  return crypto.createHash('sha256').update([...names].sort().join('\n')).digest('hex').slice(0, 8)
+}
+function syncToken(caption, scheduledAt, accountIds, mediaNames = []) {
+  const edit = computeEditToken(caption, scheduledAt, accountIds, mediaNames)
+  return mediaNames.length ? `${edit} m:${mediaKey(mediaNames)}` : edit
+}
+
+describe('tick — pictures added or changed after scheduling reach Post Bridge', () => {
+  const DATE = '2026-06-01T12:00:00.000Z'
+  const slide = (n) => ({ type: 'file', name: `slide-${n}.png`, file: { url: `https://notion.so/slide-${n}.png` } })
+  const okFetch = () => vi.fn(async () => ({
+    ok: true,
+    headers: { get: () => 'image/png' },
+    arrayBuffer: async () => new ArrayBuffer(4)
+  }))
+  function pbWithUploads(postId) {
+    const pb = fakePb()
+    pb.getPost = vi.fn(async () => ({ id: postId, status: 'scheduled' }))
+    let n = 0
+    pb.createUploadUrl = vi.fn(async () => ({ media_id: `m${++n}`, upload_url: `https://up/${n}` }))
+    pb.uploadMedia = vi.fn(async () => ({}))
+    return pb
+  }
+
+  it('uploads slides added to a row that was scheduled as text, and sends them in the update', async () => {
+    const row = makeRow({ id: 'page_add', status: 'Scheduled', postBridgeId: 'pb_add', type: 'Carousel', media: [slide(1), slide(2)] })
+    row.properties['Synced Edit Token'] = { rich_text: [{ plain_text: computeEditToken('Swipe', DATE, [25903]) }] }
+    const notion = fakeNotion({ activeRows: [row], blocks: [para('Swipe')] })
+    const pb = pbWithUploads('pb_add')
+
+    await tick({ notion, pb, accountMap: ACCOUNT_MAP, fetchImpl: okFetch() })
+
+    expect(pb.createUploadUrl).toHaveBeenCalledTimes(2)
+    expect(pb.updatePost).toHaveBeenCalledWith('pb_add', expect.objectContaining({
+      caption: 'Swipe', scheduled_at: DATE, media: ['m1', 'm2']
+    }))
+    expect(pb.createPost).not.toHaveBeenCalled()
+    expect(notion.updateRow).toHaveBeenCalledWith('page_add', expect.objectContaining({
+      'Synced Edit Token': { rich_text: [{ text: { content: syncToken('Swipe', DATE, [25903], ['slide-1.png', 'slide-2.png']) } }] }
+    }))
+  })
+
+  it('sends the new pictures when the slides were swapped on a row stored with picture names', async () => {
+    const row = makeRow({ id: 'page_swap', status: 'Scheduled', postBridgeId: 'pb_swap', media: [slide(3)] })
+    row.properties['Synced Edit Token'] = { rich_text: [{ plain_text: syncToken('Swipe', DATE, [25903], ['slide-1.png']) }] }
+    const notion = fakeNotion({ activeRows: [row], blocks: [para('Swipe')] })
+    const pb = pbWithUploads('pb_swap')
+
+    await tick({ notion, pb, accountMap: ACCOUNT_MAP, fetchImpl: okFetch() })
+
+    expect(pb.updatePost).toHaveBeenCalledWith('pb_swap', expect.objectContaining({ media: ['m1'] }))
+  })
+
+  it('does not re-upload pictures when only the caption changed', async () => {
+    const row = makeRow({ id: 'page_cap', status: 'Scheduled', postBridgeId: 'pb_cap', media: [slide(1), slide(2)] })
+    row.properties['Synced Edit Token'] = { rich_text: [{ plain_text: syncToken('Old words', DATE, [25903], ['slide-1.png', 'slide-2.png']) }] }
+    const notion = fakeNotion({ activeRows: [row], blocks: [para('New words')] })
+    const pb = pbWithUploads('pb_cap')
+
+    await tick({ notion, pb, accountMap: ACCOUNT_MAP, fetchImpl: okFetch() })
+
+    expect(pb.createUploadUrl).not.toHaveBeenCalled()
+    expect(pb.updatePost).toHaveBeenCalledWith('pb_cap', expect.objectContaining({ caption: 'New words' }))
+    expect(pb.updatePost.mock.calls[0][1]).not.toHaveProperty('media')
+  })
+
+  it('leaves a row with pictures alone when nothing changed', async () => {
+    const row = makeRow({ id: 'page_same', status: 'Scheduled', postBridgeId: 'pb_same', media: [slide(1)] })
+    row.properties['Synced Edit Token'] = { rich_text: [{ plain_text: syncToken('Swipe', DATE, [25903], ['slide-1.png']) }] }
+    const notion = fakeNotion({ activeRows: [row], blocks: [para('Swipe')] })
+    const pb = pbWithUploads('pb_same')
+
+    await tick({ notion, pb, accountMap: ACCOUNT_MAP, fetchImpl: okFetch() })
+
+    expect(pb.updatePost).not.toHaveBeenCalled()
+    expect(pb.createUploadUrl).not.toHaveBeenCalled()
+  })
+
+  it('stores the picture names on first scheduling, so a later caption edit does not re-upload', async () => {
+    const row = makeRow({ id: 'page_first', type: 'Carousel', media: [slide(1)] })
+    const notion = fakeNotion({ activeRows: [row], blocks: [para('Swipe')] })
+    const pb = pbWithUploads('unused')
+    pb.createPost = vi.fn(async () => ({ id: 'pb_first' }))
+
+    await tick({ notion, pb, accountMap: ACCOUNT_MAP, fetchImpl: okFetch() })
+
+    expect(notion.updateRow).toHaveBeenCalledWith('page_first', expect.objectContaining({
+      Status: { select: { name: 'Scheduled' } },
+      'Synced Edit Token': { rich_text: [{ text: { content: syncToken('Swipe', DATE, [25903], ['slide-1.png']) } }] }
+    }))
+  })
+})
+
+describe('tick — setting a row back to Ready replaces its old post instead of duplicating it', () => {
+  const err = (status) => Object.assign(new Error(`post-bridge DELETE -> ${status}`), { status })
+
+  it('deletes the old post before creating the new one, and keeps the new ID', async () => {
+    const row = makeRow({ id: 'page_re', status: 'Ready', postBridgeId: 'pb_old' })
+    const notion = fakeNotion({ activeRows: [row], blocks: [para('Hello again')] })
+    const pb = fakePb({ createReturn: { id: 'pb_new' } })
+    pb.deletePost = vi.fn(async () => ({}))
+
+    await tick({ notion, pb, accountMap: ACCOUNT_MAP, fetchImpl: vi.fn() })
+
+    expect(pb.deletePost).toHaveBeenCalledWith('pb_old')
+    expect(pb.createPost).toHaveBeenCalledTimes(1)
+    expect(pb.deletePost.mock.invocationCallOrder[0]).toBeLessThan(pb.createPost.mock.invocationCallOrder[0])
+    const calls = notion.updateRow.mock.calls.filter(c => c[0] === 'page_re')
+    expect(calls.at(-1)[1]).toEqual(expect.objectContaining({
+      Status: { select: { name: 'Scheduled' } },
+      'Post Bridge ID': { rich_text: [{ text: { content: 'pb_new' } }] }
+    }))
+  })
+
+  it('treats a 404 on the old post as already gone and carries on', async () => {
+    const row = makeRow({ id: 'page_404', status: 'Ready', postBridgeId: 'pb_gone' })
+    const notion = fakeNotion({ activeRows: [row], blocks: [para('Hello')] })
+    const pb = fakePb({ createReturn: { id: 'pb_new' } })
+    pb.deletePost = vi.fn(async () => { throw err(404) })
+
+    await tick({ notion, pb, accountMap: ACCOUNT_MAP, fetchImpl: vi.fn() })
+
+    expect(pb.createPost).toHaveBeenCalledTimes(1)
+  })
+
+  it('marks the row Failed and creates nothing when the old post cannot be deleted', async () => {
+    const row = makeRow({ id: 'page_500', status: 'Ready', postBridgeId: 'pb_stuck' })
+    const notion = fakeNotion({ activeRows: [row], blocks: [para('Hello')] })
+    const pb = fakePb()
+    pb.deletePost = vi.fn(async () => { throw err(500) })
+    pb.getPost = vi.fn(async () => ({ id: 'pb_stuck', status: 'scheduled' }))
+
+    await tick({ notion, pb, accountMap: ACCOUNT_MAP, fetchImpl: vi.fn() })
+
+    expect(pb.createPost).not.toHaveBeenCalled()
+    expect(notion.updateRow).not.toHaveBeenCalledWith('page_500', expect.objectContaining({
+      Status: { select: { name: 'Scheduling' } }
+    }))
+    expect(notion.updateRow).toHaveBeenCalledWith('page_500', {
+      Status: { select: { name: 'Failed' } },
+      Notes: { rich_text: [{ text: { content: expect.stringMatching(/old post.*could not be deleted/i) } }] }
+    })
+  })
+
+  it('goes ahead when the old post cannot be deleted because it already failed in Post Bridge', async () => {
+    const row = makeRow({ id: 'page_pf', status: 'Ready', postBridgeId: 'pb_failed' })
+    const notion = fakeNotion({ activeRows: [row], blocks: [para('Hello')] })
+    const pb = fakePb({ createReturn: { id: 'pb_new' } })
+    pb.deletePost = vi.fn(async () => { throw err(400) })
+    pb.getPost = vi.fn(async () => ({ id: 'pb_failed', status: 'failed' }))
+
+    await tick({ notion, pb, accountMap: ACCOUNT_MAP, fetchImpl: vi.fn() })
+
+    expect(pb.createPost).toHaveBeenCalledTimes(1)
+    const calls = notion.updateRow.mock.calls.filter(c => c[0] === 'page_pf')
+    expect(calls.at(-1)[1]).toEqual(expect.objectContaining({
+      'Post Bridge ID': { rich_text: [{ text: { content: 'pb_new' } }] }
+    }))
+  })
+
+  it('deletes the old text post even when the row then fails for missing slides', async () => {
+    const row = makeRow({ id: 'page_cm', status: 'Ready', postBridgeId: 'pb_text', type: 'Carousel', media: [] })
+    const notion = fakeNotion({ activeRows: [row], blocks: [para('Swipe')] })
+    const pb = fakePb()
+    pb.deletePost = vi.fn(async () => ({}))
+
+    await tick({ notion, pb, accountMap: ACCOUNT_MAP, fetchImpl: vi.fn() })
+
+    expect(pb.deletePost).toHaveBeenCalledWith('pb_text')
+    expect(pb.createPost).not.toHaveBeenCalled()
+    expect(notion.updateRow).toHaveBeenCalledWith('page_cm', expect.objectContaining({
+      Status: { select: { name: 'Failed' } }
+    }))
+  })
+
+  it('does not wipe the new ID when the cleanup sweep still sees the row as Ready with its old ID', async () => {
+    const row = makeRow({ id: 'page_sw', status: 'Ready', postBridgeId: 'pb_old' })
+    const notion = fakeNotion({ activeRows: [row], blocks: [para('Hello')] })
+    notion.queryRowsWithPostBridgeIdInUserState = vi.fn(async () => [row])
+    const pb = fakePb({ createReturn: { id: 'pb_new' } })
+    pb.deletePost = vi.fn(async () => ({}))
+
+    await tick({ notion, pb, accountMap: ACCOUNT_MAP, fetchImpl: vi.fn() })
+
+    expect(pb.deletePost).toHaveBeenCalledTimes(1)
+    const calls = notion.updateRow.mock.calls.filter(c => c[0] === 'page_sw')
+    expect(calls.at(-1)[1]).toEqual(expect.objectContaining({
+      'Post Bridge ID': { rich_text: [{ text: { content: 'pb_new' } }] }
+    }))
+  })
+
+  it('deletes a leftover old post before re-creating a row stuck in Scheduling', async () => {
+    const row = makeRow({ id: 'page_st', status: 'Scheduling', postBridgeId: 'pb_left' })
+    const notion = fakeNotion({ activeRows: [row], blocks: [para('No match')] })
+    const pb = fakePb({ createReturn: { id: 'pb_new' } })
+    pb.listRecentPosts = vi.fn(async () => ({ data: [] }))
+    pb.deletePost = vi.fn(async () => ({}))
+
+    await tick({ notion, pb, accountMap: ACCOUNT_MAP, fetchImpl: vi.fn() })
+
+    expect(pb.deletePost).toHaveBeenCalledWith('pb_left')
+    expect(pb.deletePost.mock.invocationCallOrder[0]).toBeLessThan(pb.createPost.mock.invocationCallOrder[0])
   })
 })

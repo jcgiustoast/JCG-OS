@@ -69,7 +69,7 @@ go on several rows that use the same size (the LinkedIn row and the Instagram ro
 `notion-fetch` the row: Media lists every slide, in order, with the right count. Leave Status
 alone (setting Ready is Juan's approval, not this skill's job).
 
-If the row was already Scheduled before the slides were attached, the scheduler will not send
-the new pictures to Post Bridge on its own. Tell Juan: move the row to Drafting, then back to
-Ready, so it is rebuilt with the slides. (Never straight from Scheduled to Ready: that makes a
-duplicate post.)
+If the row was already Scheduled before the slides were attached, nothing more is needed: within
+five minutes the scheduler uploads the new slides and swaps them into the scheduled post. Juan does
+not need to touch the Status. (Setting a row back to Ready also works now: the scheduler deletes
+the old post first, so it no longer makes a duplicate.)

@@ -24,7 +24,7 @@ export async function tick({ notion, pb, accountMap, fetchImpl = fetch, now = ne
       } else if (status === STATUS.SCHEDULING) {
         await handleScheduling(row, { notion, pb, accountMap, fetchImpl })
       } else if (status === STATUS.SCHEDULED) {
-        await handleScheduled(row, { notion, pb, accountMap })
+        await handleScheduled(row, { notion, pb, accountMap, fetchImpl })
       }
     } catch (err) {
       await markFailed(row.id, notion, err.message)
@@ -33,6 +33,9 @@ export async function tick({ notion, pb, accountMap, fetchImpl = fetch, now = ne
 
   const reverted = await notion.queryRowsWithPostBridgeIdInUserState()
   for (const row of reverted) {
+    // A row handled above already had its old post deleted; a stale copy here must not
+    // wipe the new Post Bridge ID it was just given.
+    if (handledIds.has(row.id)) continue
     const postBridgeId = (row.properties['Post Bridge ID']?.rich_text || [])
       .map(t => t.plain_text).join('')
     if (!postBridgeId) continue
@@ -115,6 +118,8 @@ function isMissingRequiredMedia(row) {
 }
 
 async function handleReady(row, { notion, pb, accountMap, fetchImpl }) {
+  if (!(await deleteOldPost(row, { notion, pb }))) return
+
   if (isMissingRequiredMedia(row)) {
     await markFailed(row.id, notion, MISSING_MEDIA_REASON)
     return
@@ -179,7 +184,7 @@ async function handleReady(row, { notion, pb, accountMap, fetchImpl }) {
   const created = await pb.createPost(createPayload)
 
   // Phase 3: writeback (with sync token so the next tick doesn't re-PATCH)
-  const token = computeEditToken(caption, scheduledAt, mappedAccounts, files.map(f => f.name))
+  const token = syncToken(caption, scheduledAt, mappedAccounts, files.map(f => f.name))
   await notion.updateRow(row.id, {
     Status: { select: { name: STATUS.SCHEDULED } },
     'Post Bridge ID': { rich_text: [{ text: { content: created.id } }] },
@@ -201,7 +206,7 @@ async function handleScheduling(row, { notion, pb, accountMap, fetchImpl }) {
   const match = await findScheduledMatch(pb, predicate)
 
   if (match) {
-    const token = computeEditToken(caption, scheduledAt, mappedAccounts, mediaNamesFromRow(row))
+    const token = syncToken(caption, scheduledAt, mappedAccounts, mediaNamesFromRow(row))
     await notion.updateRow(row.id, {
       Status: { select: { name: STATUS.SCHEDULED } },
       'Post Bridge ID': { rich_text: [{ text: { content: match.id } }] },
@@ -241,6 +246,55 @@ function computeEditToken(caption, scheduledAt, accountIds, mediaNames = []) {
   return crypto.createHash('sha256').update(input).digest('hex').slice(0, 16)
 }
 
+// A short fingerprint of the picture names, so an edit check can tell whether the
+// pictures changed or only the words, date or accounts did.
+function mediaKey(names) {
+  return crypto.createHash('sha256').update([...names].sort().join('\n')).digest('hex').slice(0, 8)
+}
+
+// What gets stored in Synced Edit Token. Rows with pictures add " m:<picture key>";
+// rows without pictures keep the plain edit token, exactly as before.
+function syncToken(caption, scheduledAt, accountIds, mediaNames = []) {
+  const edit = computeEditToken(caption, scheduledAt, accountIds, mediaNames)
+  return mediaNames.length ? `${edit} m:${mediaKey(mediaNames)}` : edit
+}
+
+// Splits a stored token. media is undefined for tokens written before picture keys existed.
+function parseSyncToken(stored) {
+  const [edit, media] = stored.split(' m:')
+  return { edit, media }
+}
+
+// Deletes the post this row was linked to, if any, before a new one is created, so
+// setting a row back to Ready replaces its post instead of adding a second one.
+// Returns false (and marks the row Failed) when the old post could not be deleted.
+async function deleteOldPost(row, { notion, pb }) {
+  const oldId = (row.properties['Post Bridge ID']?.rich_text || []).map(t => t.plain_text).join('')
+  if (!oldId) return true
+  try {
+    await pb.deletePost(oldId)
+  } catch (err) {
+    const alreadyGone = err.status === 404 || String(err.message).match(/404/)
+    // Post Bridge only deletes scheduled or draft posts. One that already failed or went
+    // out will never post again, so it does not block the new one.
+    if (!alreadyGone && !(await isFinished(pb, oldId))) {
+      await markFailed(row.id, notion, `The old post (${oldId}) could not be deleted, so no new one was made. Set the row to Ready again to retry, or delete that post in Post Bridge and clear Post Bridge ID. ${err.message}`)
+      return false
+    }
+  }
+  await notion.updateRow(row.id, { 'Post Bridge ID': { rich_text: [] } })
+  return true
+}
+
+async function isFinished(pb, postId) {
+  try {
+    const post = await pb.getPost(postId)
+    return post?.status === 'failed' || post?.status === 'posted'
+  } catch {
+    return false
+  }
+}
+
 function mediaNamesFromRow(row) {
   return extractFiles(row.properties.Media).map(f => f.name)
 }
@@ -251,6 +305,8 @@ function extractEditToken(row) {
 }
 
 async function retryCreate(row, caption, { notion, pb, accountMap, fetchImpl }) {
+  if (!(await deleteOldPost(row, { notion, pb }))) return
+
   if (isMissingRequiredMedia(row)) {
     await markFailed(row.id, notion, MISSING_MEDIA_REASON)
     return
@@ -277,7 +333,7 @@ async function retryCreate(row, caption, { notion, pb, accountMap, fetchImpl }) 
   if (retryConfigs) payload.platform_configurations = retryConfigs
 
   const created = await pb.createPost(payload)
-  const token = computeEditToken(caption, scheduledAt, mappedAccounts, files.map(f => f.name))
+  const token = syncToken(caption, scheduledAt, mappedAccounts, files.map(f => f.name))
   await notion.updateRow(row.id, {
     Status: { select: { name: STATUS.SCHEDULED } },
     'Post Bridge ID': { rich_text: [{ text: { content: created.id } }] },
@@ -296,7 +352,7 @@ function extractPlatforms(row) {
   return Array.isArray(arr) ? arr.map(o => o.name) : []
 }
 
-async function handleScheduled(row, { notion, pb, accountMap }) {
+async function handleScheduled(row, { notion, pb, accountMap, fetchImpl }) {
   const postBridgeId = (row.properties['Post Bridge ID']?.rich_text || [])
     .map(t => t.plain_text).join('')
   if (!postBridgeId) {
@@ -324,19 +380,22 @@ async function handleScheduled(row, { notion, pb, accountMap }) {
   }
 
   // Status is 'scheduled' — check for edits
-  await maybePropagateEdit(row, postBridgeId, { notion, pb, accountMap })
+  await maybePropagateEdit(row, postBridgeId, { notion, pb, accountMap, fetchImpl })
 }
 
-async function maybePropagateEdit(row, postBridgeId, { notion, pb, accountMap }) {
+async function maybePropagateEdit(row, postBridgeId, { notion, pb, accountMap, fetchImpl }) {
   const blocks = await notion.fetchPageBlocks(row.id)
   const caption = stripSourcesHeader(blocksToCaption(blocks))
   const platforms = extractPlatforms(row)
   const scheduledAt = row.properties.Date?.date?.start
   const mappedAccounts = platforms.map(p => accountMap[p]).filter(Boolean)
 
-  const currentToken = computeEditToken(caption, scheduledAt, mappedAccounts, mediaNamesFromRow(row))
+  const files = extractFiles(row.properties.Media)
+  const mediaNames = files.map(f => f.name)
+  const currentEdit = computeEditToken(caption, scheduledAt, mappedAccounts, mediaNames)
+  const currentToken = syncToken(caption, scheduledAt, mappedAccounts, mediaNames)
   const storedToken = extractEditToken(row)
-  if (currentToken === storedToken) return
+  if (storedToken !== null && parseSyncToken(storedToken).edit === currentEdit) return
 
   // Backfill case: row was scheduled before this property existed. Trust current state
   // and write the token without PATCHing — the post-bridge post is presumed correct.
@@ -351,6 +410,14 @@ async function maybePropagateEdit(row, postBridgeId, { notion, pb, accountMap })
   if (scheduledAt) patch.scheduled_at = scheduledAt
   const patchConfigs = buildPlatformConfigurations({ caption, platforms, title: extractTitle(row) })
   if (patchConfigs) patch.platform_configurations = patchConfigs
+
+  // Pictures changed (or the stored token predates picture keys): upload them and send
+  // them in the update, so slides added after scheduling actually reach Post Bridge.
+  const storedMedia = parseSyncToken(storedToken).media
+  const mediaChanged = storedMedia === undefined ? files.length > 0 : storedMedia !== mediaKey(mediaNames)
+  if (mediaChanged && files.length) {
+    patch.media = await uploadNotionFilesToPostBridge(files, { pb, fetchImpl })
+  }
 
   await pb.updatePost(postBridgeId, patch)
   await notion.updateRow(row.id, {
