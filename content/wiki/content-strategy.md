@@ -5,7 +5,7 @@ type: concept
 sources: []
 related: [subscription-lab, asteroi-blog-en, asteroi-blog-es, content-system-decisions, max-wellcopy-playbook]
 created: 2026-04-06
-updated: 2026-12-03
+updated: 2026-12-07
 confidence: high
 ---
 
@@ -101,13 +101,14 @@ Personal brand in English on five platforms. Built by Juan from Max's November c
 **Rules**
 - Three new short ideas every week, separate from the long piece, because each becomes a video the next week. Old ideas never replace one. In resource weeks it's two new ideas plus the resource.
 - Juan picks each short post's look per idea (carousel, or text with an image). No fixed number.
+- Each short post, the personal story and the fire tweet are reshaped for each platform and go out at different times, Max's order (Juan, 2026-12-07): **Instagram 14:07** Madrid, the carousel or image with its caption; **X 18:07**, the points written out as a text post with one image (the cover or the best slide), Threads gets a copy; **LinkedIn 19:07**, the same slides or image with text written for LinkedIn. Juan writes each version, Claude corrects. A carousel never goes to X as a pile of slides.
 - One of the week's three videos also goes on X, Juan's pick, the day after Instagram. X takes 2 min 20 s at most through the scheduler.
 - Sunday's X post is one lesson from the video, its thumbnail, and where to find the video and the newsletter, about an hour after the video. The full video and clips don't go on X.
 - The resource comes from Sunday's long video and is finished before that video goes out. Its page on jcgiusto.com asks for name and email. Keyword and automatic Instagram message are tested before Monday. No other post carries a keyword line.
 - Newsletter signup: a link in every bio and under every YouTube video, a mention in Sunday's X post, one spoken line in each long video. No signup line on LinkedIn posts.
 - Old pieces come back after the first month: a new shape after about four weeks; exact repeats, old tweets included, after 2–3 months.
 - The first week has no short videos. Holidays run as normal.
-- Starts Monday 2026-12-07; first long piece Sunday 2026-12-20. Not decided yet: posting times, Monday of the first resource post.
+- Starts Monday 2026-12-07; first long piece Sunday 2026-12-20. Not decided yet: Monday of the first resource post. Daily simple tweet 19:55 Madrid.
 
 **Where it leads.** The email list. MentorPass calls are the only paid link. Mars Men may be named in posts (beliefs and methods only), never in bios: "Head of eCommerce at a $100M subscription brand". ASTEROI blog stays paused. No hashtags.
 
@@ -210,4 +211,5 @@ Juan has 37+ published articles across three properties. These are a foundation,
 - **2026-11-26:** Fixes from a second dry run, Juan's calls: the weekday X post is a verdict or a framework infographic, Juan picks the mix each week (verdicts and notes lists are never assumed); notes lists use a Figma copy of Max's iPhone Notes look, Juan writes the words; list carousels look like X posts, framework carousels and infographics keep his designed look; long post order in weeks 1–3; holiday rule; week 1 has no stories and still makes its summary infographic; week 1 hours 6.75–7.25; ROAS example replaced.
 - **2026-11-26:** "Looks" now names the X-post carousel template (page "Template · Post look (X)" in Contenido), approved by Juan.
 - **2026-11-26:** Juan writes, Claude corrects and adapts (Juan's call): new "Who writes what" paragraph; Claude no longer drafts the infographics, the carousel, the take or the Sunday list; Juan writes bullets for each short video; hours table and the first five weeks raised by the bullets (~30 min) and one-at-a-time approving (~1 h at full speed).
+- **2026-12-07:** Short posts, personal story and fire tweet: one version per platform at different times (Instagram 14:07, X 18:07, LinkedIn 19:07 Madrid), from Max's November order. On X a carousel becomes a text post with one image. Juan's call.
 - **2026-12-03:** Weekly content v2 replaced by Juan's own weekly system (long piece Sunday, three short posts that become videos the next week, personal story, fire tweet, daily tweets, resource every second Monday). The topic cycle, the ramp, the long-post/verdict/notes-list quotas and the daily story are not part of it. Approved by Juan.

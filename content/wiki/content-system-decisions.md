@@ -41,7 +41,8 @@ The week and its rules: "Channels & Cadence" in [[content-strategy]].
 | Holidays | Run as normal | Juan |
 | Additions approved with the whole plan | New shape after ~4 weeks, exact repeats 2–3 months; Sunday post shape; resource page asks name and email; no short videos in week one; resource weeks have two new ideas plus the resource | Claude proposed, Juan approved |
 | Start date | Monday 2026-12-07, first long piece Sunday 2026-12-20 (dates from his Notion calendar) | Juan |
-| Posting times | Daytime posts (short posts, personal story, fire tweet) 14:07 Madrid (8:07 am New York), an odd minute on purpose; daily simple tweet 19:55 Madrid, 2026-12-07 | Juan |
+| Posting times | Short posts, personal story, fire tweet: Instagram 14:07, X 18:07, LinkedIn 19:07 Madrid (8:07, 12:07, 1:07 pm New York), odd minutes on purpose; daily simple tweet 19:55 Madrid. Replaces 14:07 on all three, 2026-12-07 | Juan |
+| One version per platform | Max's order: Instagram first (carousel or image + caption); X about 4 hours later, rewritten as a text post with one image (cover or best slide), Threads copy; LinkedIn last, same slides or image with LinkedIn text. Never a pile of slides on X. Juan writes each version, Claude corrects, 2026-12-07 | Juan |
 | Not decided | Monday of the first resource post | – |
 
 ## Lead magnets
@@ -154,4 +155,5 @@ How the system is built: file layout, template formats, how scheduling is wired,
 - **2026-11-26:** Second dry run, Juan's calls: plan the week with him one choice at a time; weekday X post is a verdict or a framework infographic, his pick each week; notes lists in a Figma notes template, his words only; carousel looks by job; Mars Men not named in takes; Claude-suggested verdict lines parked.
 - **2026-11-26:** Juan writes, Claude corrects and adapts: new "Who writes what" row; weekday infographic, Monday take, Sunday list and bios rows reworded; the ghost command stays as a thinking aid.
 - **2026-11-26:** X-post carousel template approved by Juan (page "Template · Post look (X)" in Contenido), after fixing the handle to @JCGiusto.
+- **2026-12-07:** Posting times split by platform (Instagram 14:07, X 18:07, LinkedIn 19:07) and "One version per platform" added, from Max's November posts. Juan's call.
 - **2026-12-03:** "Weekly system" added, Juan's own plan; the rows it replaces are marked.

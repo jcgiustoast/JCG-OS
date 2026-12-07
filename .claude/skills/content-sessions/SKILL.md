@@ -24,7 +24,7 @@ Follow CLAUDE.md "Plain Speech": plain words, no codes or row IDs in chat, one b
 
 A session can't see the main chat or the other sessions. Its brief carries everything:
 
-- **The piece:** platform(s), post time, the Notion row ID, and which skill makes it (`/content` rules, `figma-post`, `video-edit`).
+- **The piece:** platform(s), post time, the Notion row ID, and which skill makes it (`/content` rules, `figma-post`, `video-edit`). A short post, personal story or fire tweet is one session making all three versions, each at its own time: Instagram 14:07 (carousel or image + caption), X 18:07 (the points as a text post with one image, Threads copy; never the slides), LinkedIn 19:07 (same slides or image, LinkedIn text). Rule in "Channels & Cadence", `content/wiki/content-strategy.md`.
 - **The source:** a file path, a Notion page ID, or Juan's take quoted word for word. Text he already approved goes in word for word, marked "do not change without Juan's yes".
 - **Hard limits:** the Step 2 firewall in `.claude/commands/content.md`. No Mars Men numbers, tests or implementations. No ASTEROI or client names or numbers. No men's-health, supplement or protein brands. No Meta ads advice.
 - **Who writes what:** Juan writes sources. Claude corrects one suggestion at a time, adapts his sentences and adds nothing. Nothing is posted or marked Ready without his yes; his approval of the post's text and media is that yes (2026-12-02, checks in `.claude/commands/content.md` → Status).

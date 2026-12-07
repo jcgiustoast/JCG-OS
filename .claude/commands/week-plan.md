@@ -1,6 +1,6 @@
 ---
 description: Sunday plan for next week — walk Juan through the weekly system, screen brands, film list, hours, old pieces due back; writes to Notion only after approval
-updated: 2026-12-03
+updated: 2026-12-07
 ---
 
 Weekly plan for the five-platform content system. Run it on Sunday, AFTER `/week-review`. READ-ONLY until Juan approves a shown list of writes.
@@ -47,17 +47,17 @@ Today is {{date}}. "Next week" = the next Monday to Sunday (Madrid time). On a S
 
 | Piece | Set |
 |---|---|
-| Short post | Its own idea row; Type = Carousel or Infographic if it has one; LinkedIn, Twitter + Threads, Instagram |
+| Short post | Its own idea row; Type = Carousel or Infographic if it has one; one row per platform at its own time: Instagram 14:07, Twitter + Threads 18:07, LinkedIn 19:07 |
 | Resource post | Format = Resource, Type = Resource |
 | Video of a short post | Type = Short, Source piece = the short post's row; Instagram, TikTok, YouTube (+ Twitter for the one Juan picks, a separate row dated the next day) |
-| Personal story | Type = Personal Post; LinkedIn, Twitter + Threads, Instagram |
-| Fire tweet | Format = Quote reaction; LinkedIn, Twitter + Threads, Instagram |
+| Personal story | Type = Personal Post; same three rows and times as a short post |
+| Fire tweet | Format = Quote reaction; same three rows and times as a short post |
 | Simple tweet | Twitter + Threads |
 | Long video | Type = YouTube Video |
 | Sunday X post | Twitter + Threads, Source piece = the long video's row |
 | Saturday old idea | Source piece = the old row; LinkedIn, Instagram |
 
-Newsletters have no Platform option: list them on Juan's list. Carousels are 1080×1350; on X, at most 4 images. Check each version against the platform limits table in `content-types.md`.
+Newsletters have no Platform option: list them on Juan's list. Carousels are 1080×1350. On X a carousel becomes a text post with one image (the cover or the best slide), never the slides. Check each version against the platform limits table in `content-types.md`.
 
 ## Show the plan
 
@@ -77,4 +77,4 @@ Only once every question is answered, one message: a day-by-day table (day, time
 - Who writes what: the rule at the top of `.claude/commands/content.md`.
 - Keep the chat output under ~500 words, plus the tables.
 
-Changelog: 2026-12-03 — rewritten for Juan's weekly system; the 26 November version (v2, ramp, topic cycle, verdicts) is in git history.
+Changelog: 2026-12-07 — one row per platform with its own time (Instagram 14:07, X 18:07, LinkedIn 19:07); carousels go to X as text + one image. 2026-12-03 — rewritten for Juan's weekly system; the 26 November version (v2, ramp, topic cycle, verdicts) is in git history.
