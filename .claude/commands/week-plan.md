@@ -47,7 +47,7 @@ Today is {{date}}. "Next week" = the next Monday to Sunday (Madrid time). On a S
 
 | Piece | Set |
 |---|---|
-| Short post | Its own idea row; Type = Carousel or Infographic if it has one; one row per platform at its own time: Instagram 14:07, Twitter + Threads 18:07, LinkedIn 19:07 |
+| Short post | Its own idea row; Type = Carousel or Infographic if it has one; one row per platform at its own time: Instagram 14:07, LinkedIn 16:07, Twitter + Threads 18:07 |
 | Resource post | Format = Resource, Type = Resource |
 | Video of a short post | Type = Short, Source piece = the short post's row; Instagram, TikTok, YouTube (+ Twitter for the one Juan picks, a separate row dated the next day) |
 | Personal story | Type = Personal Post; same three rows and times as a short post |
@@ -77,4 +77,4 @@ Only once every question is answered, one message: a day-by-day table (day, time
 - Who writes what: the rule at the top of `.claude/commands/content.md`.
 - Keep the chat output under ~500 words, plus the tables.
 
-Changelog: 2026-12-07 — one row per platform with its own time (Instagram 14:07, X 18:07, LinkedIn 19:07); carousels go to X as text + one image. 2026-12-03 — rewritten for Juan's weekly system; the 26 November version (v2, ramp, topic cycle, verdicts) is in git history.
+Changelog: 2026-12-07 — LinkedIn moved to 16:07, before X. 2026-12-07 — one row per platform with its own time (Instagram 14:07, X 18:07, LinkedIn 19:07); carousels go to X as text + one image. 2026-12-03 — rewritten for Juan's weekly system; the 26 November version (v2, ramp, topic cycle, verdicts) is in git history.
