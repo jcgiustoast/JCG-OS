@@ -1,5 +1,5 @@
 {
-  "_note": "Creators /week-ideas watches. Juan can add or remove people. per_week = posts asked for per platform each Sunday. Accounts checked 2026-12-07.",
+  "_note": "Creators /week-ideas watches. Juan can add or remove people. per_week = posts asked for per platform each Sunday. Accounts checked against live profiles 2026-12-07. Taylor's and Nik's LinkedIn pages weren't found: paste their profile links to add them.",
   "creators": {
     "max": {
       "name": "Max Wellcopy",
@@ -11,25 +11,45 @@
         "tiktok": "wellcopymax",
         "youtube": "@maxwellcopy"
       },
-      "per_week": {"x": 30, "linkedin": 10, "instagram": 10, "tiktok": 10, "youtube": 8}
+      "per_week": {
+        "x": 30,
+        "linkedin": 10,
+        "instagram": 10,
+        "tiktok": 10,
+        "youtube": 8
+      }
     },
     "taylor": {
       "name": "Taylor Holiday",
       "use": "topic and format",
-      "accounts": {"x": "TaylorHoliday", "linkedin": "taylor-holiday-ctc"},
-      "per_week": {"x": 30, "linkedin": 10}
+      "accounts": {
+        "x": "TaylorHoliday"
+      },
+      "per_week": {
+        "x": 30
+      }
     },
     "nick": {
-      "name": "Nick Sharma",
+      "name": "Nik Sharma",
       "use": "topic and format",
-      "accounts": {"x": "nicaboricua", "linkedin": "nicksharma"},
-      "per_week": {"x": 30, "linkedin": 10}
+      "accounts": {
+        "x": "mrsharma"
+      },
+      "per_week": {
+        "x": 30
+      }
     },
     "cody": {
       "name": "Cody Plofker",
       "use": "topic and format",
-      "accounts": {"x": "cikimaker", "linkedin": "cikimaker"},
-      "per_week": {"x": 30, "linkedin": 10}
+      "accounts": {
+        "x": "codyplof",
+        "linkedin": "cody-plofker"
+      },
+      "per_week": {
+        "x": 30,
+        "linkedin": 10
+      }
     }
   }
 }

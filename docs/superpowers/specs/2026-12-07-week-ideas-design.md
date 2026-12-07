@@ -72,9 +72,9 @@ A new Sunday command, `/week-ideas`. It runs after `/week-review` and before `/w
 | Creator | Use | Accounts |
 |---|---|---|
 | Max Wellcopy | Topic and format | x.com/maxwellcopy, tiktok.com/@wellcopymax, linkedin.com/in/maxsturtevant, his Instagram and YouTube (in `content/raw/research/max-wellcopy-2026-11/`) |
-| Taylor Holiday | Topic and format | X TaylorHoliday, LinkedIn taylor-holiday-ctc |
-| Nick Sharma | Topic and format | X nicaboricua, LinkedIn nicksharma |
-| Cody Plofker | Topic and format | X cikimaker, LinkedIn cikimaker |
+| Taylor Holiday | Topic and format | X TaylorHoliday (LinkedIn not found yet) |
+| Nik Sharma | Topic and format | X mrsharma (LinkedIn not found yet) |
+| Cody Plofker | Topic and format | X codyplof, LinkedIn cody-plofker |
 
 Barry Hott and Dara Denney (in `/content-research`) are left off: they post mostly about ads, which Juan can't cover. Juan can add them back for format only.
 
