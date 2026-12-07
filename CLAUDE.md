@@ -65,7 +65,7 @@ Default for new pages: if Juan is the one thinking out loud, it's `author: juan`
 4. Claude proposes; Juan confirms. Never overwrite or write files without approval.
 5. Every file carries a date — set `updated:` to today on every write.
 6. State over history: files reflect current reality first; changelogs at the bottom track evolution.
-7. Only `/closeday`, `/graduate`, and `/process-inbox` write files, and all require explicit approval first. All other slash commands are READ-ONLY.
+7. Only `/closeday`, `/graduate`, `/process-inbox` and `/week-ideas` write files (`/week-ideas` also writes Notion), and all require explicit approval first. All other slash commands are READ-ONLY.
 8. Good answers get filed back into the wiki — offer to file them.
 9. Think critically: push back when needed, reason from first principles, say so if unsure.
 10. After updating files, ask Juan if he wants to commit. Never force push. Never amend without asking.
