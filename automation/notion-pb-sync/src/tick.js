@@ -47,6 +47,10 @@ export async function tick({ notion, pb, accountMap, fetchImpl = fetch, now = ne
       // 404 = already deleted — also confirmed gone.
       if (err.status === 404 || String(err.message).match(/404/)) {
         confirmedGone = true
+      } else if (await isFinished(pb, postBridgeId)) {
+        // Post Bridge won't delete a post that already failed or went out. It will never
+        // post again, so the link can go.
+        confirmedGone = true
       } else {
         // Any other error: do NOT clear the link. Next tick will retry.
         console.error(`Revert delete failed for ${row.id}: ${err.message}`)

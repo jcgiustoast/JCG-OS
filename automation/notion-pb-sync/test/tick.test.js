@@ -516,6 +516,44 @@ describe('tick — revert / cancel', () => {
     // Critical: do NOT clear the ID — the row must stay linked so next tick retries
     expect(notion.updateRow).not.toHaveBeenCalled()
   })
+
+  it('clears Post Bridge ID when the old post already failed and cannot be deleted', async () => {
+    const revertedRow = makeRow({ id: 'page_12', status: 'Drafting', postBridgeId: 'pb_failed' })
+    const notion = {
+      queryByStatus: vi.fn(async () => []),
+      queryRowsWithPostBridgeIdInUserState: vi.fn(async () => [revertedRow]),
+      fetchPageBlocks: vi.fn(async () => []),
+      updateRow: vi.fn(async () => ({}))
+    }
+    const pb = fakePb()
+    const err400 = new Error('post-bridge DELETE -> 400: Can only delete scheduled or draft posts')
+    err400.status = 400
+    pb.deletePost = vi.fn(async () => { throw err400 })
+    pb.getPost = vi.fn(async () => ({ id: 'pb_failed', status: 'failed' }))
+
+    await tick({ notion, pb, accountMap: ACCOUNT_MAP, fetchImpl: vi.fn() })
+
+    expect(notion.updateRow).toHaveBeenCalledWith('page_12', { 'Post Bridge ID': { rich_text: [] } })
+  })
+
+  it('keeps Post Bridge ID when delete fails and the post is still scheduled', async () => {
+    const revertedRow = makeRow({ id: 'page_13', status: 'Drafting', postBridgeId: 'pb_sched' })
+    const notion = {
+      queryByStatus: vi.fn(async () => []),
+      queryRowsWithPostBridgeIdInUserState: vi.fn(async () => [revertedRow]),
+      fetchPageBlocks: vi.fn(async () => []),
+      updateRow: vi.fn(async () => ({}))
+    }
+    const pb = fakePb()
+    const err400 = new Error('post-bridge DELETE -> 400: something else')
+    err400.status = 400
+    pb.deletePost = vi.fn(async () => { throw err400 })
+    pb.getPost = vi.fn(async () => ({ id: 'pb_sched', status: 'scheduled' }))
+
+    await tick({ notion, pb, accountMap: ACCOUNT_MAP, fetchImpl: vi.fn() })
+
+    expect(notion.updateRow).not.toHaveBeenCalled()
+  })
 })
 
 const para = text => ({ type: 'paragraph', paragraph: { rich_text: [{ plain_text: text }] } })
