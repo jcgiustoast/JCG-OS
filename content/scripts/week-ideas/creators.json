@@ -1,0 +1,35 @@
+{
+  "_note": "Creators /week-ideas watches. Juan can add or remove people. per_week = posts asked for per platform each Sunday. Accounts checked 2026-12-07.",
+  "creators": {
+    "max": {
+      "name": "Max Wellcopy",
+      "use": "topic and format",
+      "accounts": {
+        "x": "maxwellcopy",
+        "linkedin": "maxsturtevant",
+        "instagram": "wellcopymax",
+        "tiktok": "wellcopymax",
+        "youtube": "@maxwellcopy"
+      },
+      "per_week": {"x": 30, "linkedin": 10, "instagram": 10, "tiktok": 10, "youtube": 8}
+    },
+    "taylor": {
+      "name": "Taylor Holiday",
+      "use": "topic and format",
+      "accounts": {"x": "TaylorHoliday", "linkedin": "taylor-holiday-ctc"},
+      "per_week": {"x": 30, "linkedin": 10}
+    },
+    "nick": {
+      "name": "Nick Sharma",
+      "use": "topic and format",
+      "accounts": {"x": "nicaboricua", "linkedin": "nicksharma"},
+      "per_week": {"x": 30, "linkedin": 10}
+    },
+    "cody": {
+      "name": "Cody Plofker",
+      "use": "topic and format",
+      "accounts": {"x": "cikimaker", "linkedin": "cikimaker"},
+      "per_week": {"x": 30, "linkedin": 10}
+    }
+  }
+}
