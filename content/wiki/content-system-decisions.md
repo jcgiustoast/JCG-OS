@@ -6,7 +6,7 @@ author: claude
 sources: [content/raw/research/max-wellcopy-2026-11/playbook.md, content/raw/research/max-wellcopy-2026-11/decisions.md]
 related: [content-strategy, max-wellcopy-playbook, pipeline]
 created: 2026-11-25
-updated: 2026-12-03
+updated: 2026-12-07
 confidence: high
 ---
 
@@ -41,7 +41,8 @@ The week and its rules: "Channels & Cadence" in [[content-strategy]].
 | Holidays | Run as normal | Juan |
 | Additions approved with the whole plan | New shape after ~4 weeks, exact repeats 2–3 months; Sunday post shape; resource page asks name and email; no short videos in week one; resource weeks have two new ideas plus the resource | Claude proposed, Juan approved |
 | Start date | Monday 2026-12-07, first long piece Sunday 2026-12-20 (dates from his Notion calendar) | Juan |
-| Not decided | Posting times, Monday of the first resource post | – |
+| Posting times | Daytime posts (short posts, personal story, fire tweet) 14:07 Madrid (8:07 am New York), an odd minute on purpose; daily simple tweet 19:55 Madrid, 2026-12-07 | Juan |
+| Not decided | Monday of the first resource post | – |
 
 ## Lead magnets
 
