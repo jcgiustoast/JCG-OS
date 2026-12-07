@@ -2,7 +2,7 @@ import crypto from 'node:crypto'
 import { STATUS } from './state.js'
 import { blocksToCaption, stripSourcesHeader, validateForPlatforms, splitLinksForX } from './caption.js'
 import { checkPhase1Firewall } from './firewall.js'
-import { extractFiles, uploadNotionFilesToPostBridge } from './media.js'
+import { extractFiles, prepareMedia } from './media.js'
 
 const YOUTUBE_TITLE_LIMIT = 100
 const LATE_WINDOW_MS = 2 * 60 * 60 * 1000
@@ -114,6 +114,30 @@ function validateYouTubeTitle(title, platforms) {
   return { ok: true }
 }
 
+// LinkedIn document title: the caption's first line (the hook), kept short.
+const DOCUMENT_TITLE_LIMIT = 100
+function documentTitleFrom(caption, fallback) {
+  const first = caption.split('\n').map(l => l.trim()).find(Boolean) || fallback || ''
+  return first.slice(0, DOCUMENT_TITLE_LIMIT)
+}
+
+// Uploads the row's Media for the platforms it actually posts to (Blog/Spotify left out).
+function uploadRowMedia(row, files, { caption, platforms, accountMap, pb, fetchImpl }) {
+  return prepareMedia({
+    files,
+    platforms: platforms.filter(p => accountMap[p]),
+    type: row.properties.Type?.select?.name,
+    documentTitle: documentTitleFrom(caption, extractTitle(row)),
+    pb,
+    fetchImpl
+  })
+}
+
+function withLinkedIn(configs, linkedin) {
+  if (!linkedin) return configs
+  return { ...(configs || {}), linkedin }
+}
+
 // True when the row is a carousel or infographic but has nothing in Media.
 function isMissingRequiredMedia(row) {
   const type = row.properties.Type?.select?.name
@@ -171,9 +195,7 @@ async function handleReady(row, { notion, pb, accountMap, fetchImpl }) {
 
   // Upload media if any
   const files = extractFiles(row.properties.Media)
-  const mediaIds = files.length
-    ? await uploadNotionFilesToPostBridge(files, { pb, fetchImpl })
-    : []
+  const { media: mediaIds, linkedin } = await uploadRowMedia(row, files, { caption, platforms, accountMap, pb, fetchImpl })
 
   // Phase 2: create the post-bridge post
   const createPayload = {
@@ -182,7 +204,7 @@ async function handleReady(row, { notion, pb, accountMap, fetchImpl }) {
   }
   if (scheduledAt) createPayload.scheduled_at = scheduledAt
   if (mediaIds.length) createPayload.media = mediaIds
-  const createConfigs = buildPlatformConfigurations({ caption, platforms, title })
+  const createConfigs = withLinkedIn(buildPlatformConfigurations({ caption, platforms, title }), linkedin)
   if (createConfigs) createPayload.platform_configurations = createConfigs
 
   const created = await pb.createPost(createPayload)
@@ -326,14 +348,12 @@ async function retryCreate(row, caption, { notion, pb, accountMap, fetchImpl }) 
   }
 
   const files = extractFiles(row.properties.Media)
-  const mediaIds = files.length
-    ? await uploadNotionFilesToPostBridge(files, { pb, fetchImpl })
-    : []
+  const { media: mediaIds, linkedin } = await uploadRowMedia(row, files, { caption, platforms, accountMap, pb, fetchImpl })
 
   const payload = { caption, social_accounts: mappedAccounts }
   if (scheduledAt) payload.scheduled_at = scheduledAt
   if (mediaIds.length) payload.media = mediaIds
-  const retryConfigs = buildPlatformConfigurations({ caption, platforms, title: extractTitle(row) })
+  const retryConfigs = withLinkedIn(buildPlatformConfigurations({ caption, platforms, title: extractTitle(row) }), linkedin)
   if (retryConfigs) payload.platform_configurations = retryConfigs
 
   const created = await pb.createPost(payload)
@@ -420,7 +440,10 @@ async function maybePropagateEdit(row, postBridgeId, { notion, pb, accountMap, f
   const storedMedia = parseSyncToken(storedToken).media
   const mediaChanged = storedMedia === undefined ? files.length > 0 : storedMedia !== mediaKey(mediaNames)
   if (mediaChanged && files.length) {
-    patch.media = await uploadNotionFilesToPostBridge(files, { pb, fetchImpl })
+    const { media, linkedin } = await uploadRowMedia(row, files, { caption, platforms, accountMap, pb, fetchImpl })
+    patch.media = media
+    const configs = withLinkedIn(patch.platform_configurations, linkedin)
+    if (configs) patch.platform_configurations = configs
   }
 
   await pb.updatePost(postBridgeId, patch)

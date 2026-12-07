@@ -694,7 +694,7 @@ describe('tick — carousels and infographics need their slides', () => {
   }
 
   it('schedules a Ready Carousel that has its slides, with every slide in order', async () => {
-    const row = makeRow({ id: 'page_c', type: 'Carousel', media: [slide(1), slide(2), slide(3)] })
+    const row = makeRow({ id: 'page_c', type: 'Carousel', platforms: ['Instagram'], media: [slide(1), slide(2), slide(3)] })
     const notion = fakeNotion({ activeRows: [row], blocks })
     const pb = fakePb({ createReturn: { id: 'pb_car' } })
     let n = 0
@@ -772,8 +772,8 @@ describe('tick — pictures added or changed after scheduling reach Post Bridge'
   }
 
   it('uploads slides added to a row that was scheduled as text, and sends them in the update', async () => {
-    const row = makeRow({ id: 'page_add', status: 'Scheduled', postBridgeId: 'pb_add', type: 'Carousel', media: [slide(1), slide(2)] })
-    row.properties['Synced Edit Token'] = { rich_text: [{ plain_text: computeEditToken('Swipe', DATE, [25903]) }] }
+    const row = makeRow({ id: 'page_add', status: 'Scheduled', postBridgeId: 'pb_add', type: 'Carousel', platforms: ['Instagram'], media: [slide(1), slide(2)] })
+    row.properties['Synced Edit Token'] = { rich_text: [{ plain_text: computeEditToken('Swipe', DATE, [25898]) }] }
     const notion = fakeNotion({ activeRows: [row], blocks: [para('Swipe')] })
     const pb = pbWithUploads('pb_add')
 
@@ -785,7 +785,7 @@ describe('tick — pictures added or changed after scheduling reach Post Bridge'
     }))
     expect(pb.createPost).not.toHaveBeenCalled()
     expect(notion.updateRow).toHaveBeenCalledWith('page_add', expect.objectContaining({
-      'Synced Edit Token': { rich_text: [{ text: { content: syncToken('Swipe', DATE, [25903], ['slide-1.png', 'slide-2.png']) } }] }
+      'Synced Edit Token': { rich_text: [{ text: { content: syncToken('Swipe', DATE, [25898], ['slide-1.png', 'slide-2.png']) } }] }
     }))
   })
 
