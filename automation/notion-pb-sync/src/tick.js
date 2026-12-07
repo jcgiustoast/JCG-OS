@@ -7,6 +7,9 @@ import { extractFiles, uploadNotionFilesToPostBridge } from './media.js'
 const YOUTUBE_TITLE_LIMIT = 100
 const LATE_WINDOW_MS = 2 * 60 * 60 * 1000
 const LATE_MARKER = 'NOT SCHEDULED'
+// Types whose whole point is the pictures: posting them as text is never right.
+const NEEDS_MEDIA_TYPES = new Set(['Carousel', 'Infographic'])
+const MISSING_MEDIA_REASON = 'Carousel/Infographic with no Media — attach the slides before setting Ready'
 
 export async function tick({ notion, pb, accountMap, fetchImpl = fetch, now = new Date() }) {
   const activeStatuses = [STATUS.READY, STATUS.SCHEDULING, STATUS.SCHEDULED]
@@ -104,7 +107,19 @@ function validateYouTubeTitle(title, platforms) {
   return { ok: true }
 }
 
+// True when the row is a carousel or infographic but has nothing in Media.
+function isMissingRequiredMedia(row) {
+  const type = row.properties.Type?.select?.name
+  if (!NEEDS_MEDIA_TYPES.has(type)) return false
+  return extractFiles(row.properties.Media).length === 0
+}
+
 async function handleReady(row, { notion, pb, accountMap, fetchImpl }) {
+  if (isMissingRequiredMedia(row)) {
+    await markFailed(row.id, notion, MISSING_MEDIA_REASON)
+    return
+  }
+
   const title = extractTitle(row)
   const platforms = extractPlatforms(row)
   const scheduledAt = row.properties.Date?.date?.start
@@ -236,6 +251,11 @@ function extractEditToken(row) {
 }
 
 async function retryCreate(row, caption, { notion, pb, accountMap, fetchImpl }) {
+  if (isMissingRequiredMedia(row)) {
+    await markFailed(row.id, notion, MISSING_MEDIA_REASON)
+    return
+  }
+
   const platforms = extractPlatforms(row)
   const scheduledAt = row.properties.Date?.date?.start
   const mappedAccounts = platforms.map(p => accountMap[p]).filter(Boolean)

@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest'
 import crypto from 'node:crypto'
 import { tick } from '../src/tick.js'
 
-function makeRow({ id = 'page_1', status = 'Ready', title = 'A post', platforms = ['LinkedIn'], date = '2026-06-01T12:00:00.000Z', postBridgeId = '', media = [], notes = '' } = {}) {
+function makeRow({ id = 'page_1', status = 'Ready', title = 'A post', platforms = ['LinkedIn'], date = '2026-06-01T12:00:00.000Z', postBridgeId = '', media = [], notes = '', type = null } = {}) {
   return {
     id,
     last_edited_time: '2026-05-26T10:00:00.000Z',
@@ -13,7 +13,8 @@ function makeRow({ id = 'page_1', status = 'Ready', title = 'A post', platforms 
       Date: { date: { start: date } },
       'Post Bridge ID': { rich_text: postBridgeId ? [{ plain_text: postBridgeId }] : [] },
       Media: { type: 'files', files: media },
-      Notes: { rich_text: notes ? [{ plain_text: notes }] : [] }
+      Notes: { rich_text: notes ? [{ plain_text: notes }] : [] },
+      Type: { select: type ? { name: type } : null }
     }
   }
 }
@@ -620,5 +621,84 @@ describe('tick — rows not scheduled 2 hours before their slot', () => {
     await tick({ notion, pb: fakePb(), accountMap: ACCOUNT_MAP, fetchImpl: vi.fn(), now: NOW })
     const noteWrites = notion.updateRow.mock.calls.filter(([, p]) => p.Notes && !p.Status)
     expect(noteWrites).toHaveLength(0)
+  })
+})
+
+describe('tick — carousels and infographics need their slides', () => {
+  const blocks = [{ type: 'paragraph', paragraph: { rich_text: [{ plain_text: 'Swipe through' }] } }]
+  const slide = (n) => ({ type: 'file', name: `slide-${n}.png`, file: { url: `https://notion.so/slide-${n}.png` } })
+  const okFetch = () => vi.fn(async () => ({
+    ok: true,
+    headers: { get: () => 'image/png' },
+    arrayBuffer: async () => new ArrayBuffer(4)
+  }))
+
+  for (const type of ['Carousel', 'Infographic']) {
+    it(`fails a Ready ${type} with no Media and never posts it as text`, async () => {
+      const row = makeRow({ id: 'page_c', type, media: [] })
+      const notion = fakeNotion({ activeRows: [row], blocks })
+      const pb = fakePb()
+
+      await tick({ notion, pb, accountMap: ACCOUNT_MAP, fetchImpl: vi.fn() })
+
+      expect(pb.createPost).not.toHaveBeenCalled()
+      expect(notion.updateRow).not.toHaveBeenCalledWith('page_c', expect.objectContaining({
+        Status: { select: { name: 'Scheduling' } }
+      }))
+      expect(notion.updateRow).toHaveBeenCalledWith('page_c', {
+        Status: { select: { name: 'Failed' } },
+        Notes: { rich_text: [{ text: { content: expect.stringMatching(/no Media.*attach the slides/i) } }] }
+      })
+    })
+  }
+
+  it('schedules a Ready Carousel that has its slides, with every slide in order', async () => {
+    const row = makeRow({ id: 'page_c', type: 'Carousel', media: [slide(1), slide(2), slide(3)] })
+    const notion = fakeNotion({ activeRows: [row], blocks })
+    const pb = fakePb({ createReturn: { id: 'pb_car' } })
+    let n = 0
+    pb.createUploadUrl = vi.fn(async () => ({ media_id: `m${++n}`, upload_url: `https://up/${n}` }))
+    pb.uploadMedia = vi.fn(async () => ({}))
+
+    await tick({ notion, pb, accountMap: ACCOUNT_MAP, fetchImpl: okFetch() })
+
+    expect(pb.createPost).toHaveBeenCalledWith(expect.objectContaining({ media: ['m1', 'm2', 'm3'] }))
+    expect(notion.updateRow).toHaveBeenCalledWith('page_c', expect.objectContaining({
+      Status: { select: { name: 'Scheduled' } }
+    }))
+  })
+
+  it('still posts a text-only row whose Type is not a carousel or infographic', async () => {
+    const row = makeRow({ id: 'page_t', type: 'Personal Post', media: [] })
+    const notion = fakeNotion({ activeRows: [row], blocks })
+    const pb = fakePb({ createReturn: { id: 'pb_txt' } })
+
+    await tick({ notion, pb, accountMap: ACCOUNT_MAP, fetchImpl: vi.fn() })
+
+    expect(pb.createPost).toHaveBeenCalled()
+  })
+
+  it('still posts a text-only row with no Type set', async () => {
+    const row = makeRow({ id: 'page_n', media: [] })
+    const notion = fakeNotion({ activeRows: [row], blocks })
+    const pb = fakePb({ createReturn: { id: 'pb_none' } })
+
+    await tick({ notion, pb, accountMap: ACCOUNT_MAP, fetchImpl: vi.fn() })
+
+    expect(pb.createPost).toHaveBeenCalled()
+  })
+
+  it('fails a Carousel stuck in Scheduling with no Media instead of re-creating it as text', async () => {
+    const row = makeRow({ id: 'page_s', status: 'Scheduling', type: 'Carousel', media: [] })
+    const notion = fakeNotion({ activeRows: [row], blocks })
+    const pb = fakePb()
+    pb.listRecentPosts = vi.fn(async () => ({ data: [] }))
+
+    await tick({ notion, pb, accountMap: ACCOUNT_MAP, fetchImpl: vi.fn() })
+
+    expect(pb.createPost).not.toHaveBeenCalled()
+    expect(notion.updateRow).toHaveBeenCalledWith('page_s', expect.objectContaining({
+      Status: { select: { name: 'Failed' } }
+    }))
   })
 })
