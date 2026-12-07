@@ -57,7 +57,7 @@ Today is {{date}}. "Next week" = the next Monday to Sunday (Madrid time). On a S
 | Sunday X post | Twitter + Threads, Source piece = the long video's row |
 | Saturday old idea | Source piece = the old row; LinkedIn, Instagram |
 
-Newsletters have no Platform option: list them on Juan's list. Carousels are 1080×1350. On X a carousel becomes a text post with one image (the cover or the best slide), never the slides. Check each version against the platform limits table in `content-types.md`.
+Newsletters have no Platform option: list them on Juan's list. Carousels are 1080×1350. On X a carousel becomes a text post; Juan picks its X images per post when the piece is made (one summary image, the bare example screenshots, or all the slides). Check each version against the platform limits table in `content-types.md`.
 
 ## Show the plan
 
