@@ -210,7 +210,7 @@ def actor_input(platform, account, limit, since):
     raise ValueError(platform)
 
 
-def run_actor(actor, payload, token, timeout=600):
+def run_actor(actor, payload, token, timeout=1800):
     import requests
     r = requests.post(f"{API}/acts/{actor}/runs", params={"token": token}, json=payload, timeout=60)
     r.raise_for_status()
@@ -262,6 +262,7 @@ def main(argv=None):
     ap.add_argument("--baseline", action="store_true", help="ask for >=30 posts to set each usual")
     ap.add_argument("--estimate", action="store_true", help="print the cost and stop")
     ap.add_argument("--top", type=int, default=15)
+    ap.add_argument("--per-creator", type=int, default=5)
     ap.add_argument("--refresh", action="store_true", help="fetch again even if today's raw file exists")
     a = ap.parse_args(argv)
 
@@ -304,7 +305,7 @@ def main(argv=None):
 
     for p in fresh:
         p["score"] = score(p, history + seen)
-    picked = shortlist(merge_repeats(fresh), top=a.top)
+    picked = shortlist(merge_repeats(fresh), top=a.top, per_creator=a.per_creator)
     save_history(history, seen)
     out = {"date": stamp, "since": since.isoformat(), "spent_usd": round(spent, 3),
            "posts_this_week": len(fresh), "gaps": gaps, "shortlist": picked}
