@@ -97,6 +97,27 @@ describe('validateForPlatforms', () => {
     expect(validateForPlatforms('x'.repeat(1116), ['Twitter']).ok).toBe(true)
   })
 
+  // Threads caps posts at 500 chars and Post Bridge cuts longer text silently.
+  it('fails Threads when over 500 chars', () => {
+    const result = validateForPlatforms('x'.repeat(1116), ['Threads'])
+    expect(result.ok).toBe(false)
+    expect(result.reason).toBe('Threads caption is 1116 chars, limit is 500')
+  })
+
+  it('passes a 500-char caption on Threads', () => {
+    expect(validateForPlatforms('x'.repeat(500), ['Threads']).ok).toBe(true)
+  })
+
+  it('fails Threads at 501 chars', () => {
+    expect(validateForPlatforms('x'.repeat(501), ['Threads']).ok).toBe(false)
+  })
+
+  it('names Threads when a long post goes to X and Threads', () => {
+    const result = validateForPlatforms('x'.repeat(1116), ['Twitter', 'Threads'])
+    expect(result.ok).toBe(false)
+    expect(result.reason).toMatch(/^Threads caption is 1116 chars/)
+  })
+
   it('allows long captions when Twitter not selected', () => {
     const longCaption = 'x'.repeat(500)
     expect(validateForPlatforms(longCaption, ['LinkedIn']).ok).toBe(true)

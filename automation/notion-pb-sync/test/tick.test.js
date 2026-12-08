@@ -93,6 +93,20 @@ describe('tick — Ready → Scheduled happy path', () => {
     }))
   })
 
+  it('marks row Failed when Threads exceeds 500 chars', async () => {
+    const long = 'x'.repeat(1116)
+    const row = makeRow({ platforms: ['Threads'] })
+    const blocks = [{ type: 'paragraph', paragraph: { rich_text: [{ plain_text: long }] } }]
+    const notion = fakeNotion({ activeRows: [row], blocks })
+    const pb = fakePb()
+    await tick({ notion, pb, accountMap: ACCOUNT_MAP, fetchImpl: vi.fn() })
+    expect(pb.createPost).not.toHaveBeenCalled()
+    expect(notion.updateRow).toHaveBeenCalledWith('page_1', expect.objectContaining({
+      Status: { select: { name: 'Failed' } }
+    }))
+    expect(JSON.stringify(notion.updateRow.mock.calls)).toContain('Threads caption is 1116 chars, limit is 500')
+  })
+
   it('skips Blog and Spotify platforms (no account mapping)', async () => {
     const row = makeRow({ platforms: ['Blog', 'LinkedIn', 'Spotify'] })
     const blocks = [{ type: 'paragraph', paragraph: { rich_text: [{ plain_text: 'Hi' }] } }]

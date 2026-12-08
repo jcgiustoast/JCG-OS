@@ -1,7 +1,9 @@
 // Juan's X account has X Premium, which Post Bridge allows up to 25,000 chars
 // (its has_x_premium flag). Without Premium this would be 280.
+// Threads caps a post at 500 chars; Post Bridge does not check it and cuts the rest silently.
 const PLATFORM_LIMITS = {
-  Twitter: 25000
+  Twitter: 25000,
+  Threads: 500
 }
 
 function extractPlainText(richText) {
