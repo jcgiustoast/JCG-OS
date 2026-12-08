@@ -1,13 +1,15 @@
 // Text-only screen: small white lines, then the big purple line(s), centred in
-// the safe area. The whole block pops in together.
+// the safe area. The black appears at once; the block springs in together and
+// fades out at the end (ScreenEnter).
 import React from "react";
 import { AbsoluteFill } from "remotion";
 import { Box, TextLayout } from "../edl";
 import { CAPTION_FONT, TITLE_FONT } from "../fonts";
-import { PURPLE, usePop } from "./WordPop";
+import { useScreenEnter } from "./ScreenEnter";
+import { PURPLE } from "./WordPop";
 
-export const TextScreen: React.FC<{ layout: TextLayout; safe: Box }> = ({ layout, safe }) => {
-  const pop = usePop();
+export const TextScreen: React.FC<{ layout: TextLayout; safe: Box; frames: number }> = ({ layout, safe, frames }) => {
+  const enter = useScreenEnter(frames);
   return (
     <AbsoluteFill style={{ backgroundColor: "#000" }}>
       <div
@@ -22,7 +24,7 @@ export const TextScreen: React.FC<{ layout: TextLayout; safe: Box }> = ({ layout
           alignItems: "center",
           justifyContent: "center",
           textAlign: "center",
-          ...pop,
+          ...enter,
         }}
       >
         {layout.small.map((line, i) => (

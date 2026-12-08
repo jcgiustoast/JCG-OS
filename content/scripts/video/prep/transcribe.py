@@ -28,14 +28,15 @@ def load_audio(path: Path):
 
 
 def transcribe(path: Path, model: str = "small", language: str = "en",
-               condition_on_previous_text: bool = True) -> list[Word]:
-    """condition_on_previous_text=False for long takes: on 20 min of audio whisper can loop a phrase."""
+               condition_on_previous_text: bool = True, initial_prompt: str | None = None) -> list[Word]:
+    """condition_on_previous_text=False for long takes: on 20 min of audio whisper can loop a phrase.
+    initial_prompt: text in the style to copy — a prompt full of "um, uh, I- I" makes whisper write the ums."""
     from faster_whisper import WhisperModel  # slow import, keep it local
 
     whisper = WhisperModel(model, device="cpu", compute_type="int8")
     segments, _info = whisper.transcribe(
         load_audio(path), language=language, word_timestamps=True, vad_filter=False,
-        condition_on_previous_text=condition_on_previous_text,
+        condition_on_previous_text=condition_on_previous_text, initial_prompt=initial_prompt,
     )
     words: list[Word] = []
     for seg in segments:

@@ -8,6 +8,13 @@ def test_lowercase_no_punct():
     assert " ".join(c.text for c in caps) == "this is great i don't know really"
 
 
+def test_clean_keeps_percent():
+    from content.scripts.video.prep.captions import _clean
+    assert _clean("15%,") == "15%"
+    assert _clean("%") == "%"
+    assert _clean("Hello,") == "hello"
+
+
 def test_score_digits():
     caps = make_captions(words_from("a three out of ten email and this one is fine"), breaks=[])
     text = " ".join(c.text for c in caps)

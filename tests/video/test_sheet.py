@@ -51,6 +51,15 @@ def test_contact_sheet_pages_of_nine(tmp_path):
     assert [p.name for p in pages] == ["sheet-1.png", "sheet-2.png"]
 
 
+def test_contact_sheet_upright_tiles_for_vertical_stills(tmp_path):
+    p = tmp_path / "v.png"
+    Image.new("RGB", (1080, 1920), (10, 200, 30)).save(p)
+    page = contact_sheet([p], ["00:01 — close shot"], tmp_path / "s", tile=(360, 640))[0]
+    im = Image.open(page).convert("RGB")
+    assert im.width == 3 * (360 + 24)
+    assert im.getpixel((12 + 180, 12 + 600)) == (10, 200, 30)  # the tile is tall, not squashed
+
+
 def test_contact_sheet_removes_old_pages(tmp_path):
     out = tmp_path / "sheet"
     out.mkdir()

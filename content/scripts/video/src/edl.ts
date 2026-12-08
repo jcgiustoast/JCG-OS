@@ -112,7 +112,27 @@ export type ClipScreen =
       box: Box;
       underline: { x: number; y: number; w: number }; // px relative to box
       captionBox: Box;
+    }
+  | {
+      show: "chart";
+      outStart: number;
+      outEnd: number;
+      title: string;
+      box: Box; // the white card
+      captionBox: Box; // captions keep running here, under the card
+      chart: ChartSpec;
     };
+
+// Chart card contents. `at` = seconds from the screen's start when that bar
+// grows / that item ticks in.
+export type ChartSpec =
+  | { kind: "line"; shape: "climb" | "spike" | "swing" | "drop"; labels?: { target?: string; end?: string } }
+  | { kind: "bars"; items: { label: string; value: number; at: number }[] }
+  | { kind: "list"; items: { text: string; at: number }[] };
+
+// Camera move over the wide video: zoom 1.0 = wide; x, y = focus point as
+// fractions of the video frame. Shots cover the clip end to end.
+export type Shot = { outStart: number; outEnd: number; zoom: number; x: number; y: number };
 
 export type ClipEdl = {
   format: "clip";
@@ -127,6 +147,7 @@ export type ClipEdl = {
   spans: Span[];
   units: Unit[];
   screens: ClipScreen[];
+  shots?: Shot[]; // none = the video sits still, as before
 };
 
 export type ClipProps = ClipEdl & Record<string, unknown>;

@@ -119,7 +119,6 @@ def test_transparent_render_without_matte_exits_2(tmp_path, monkeypatch, capsys)
         {"picture": "2.png", "show": "card", "matte": None},
     ]}
     (job / "edl.json").write_text(json.dumps(edl))
-    monkeypatch.setattr(make_short, "PUBLIC_JOB", tmp_path / "public_job")
     assert make_short.main(["transparent", str(job), "--step", "render"]) == 2
     assert "matte" in capsys.readouterr().err
 
@@ -221,7 +220,6 @@ def test_render_rejects_stale_matte(tmp_path, monkeypatch, capsys):
     edl = json.loads((job / "edl.json").read_text())
     edl["pictures"][0]["matte"]["srcEnd"] = 5.0
     (job / "edl.json").write_text(json.dumps(edl))
-    monkeypatch.setattr(make_short, "PUBLIC_JOB", tmp_path / "public_job")
     assert make_short.main(["transparent", str(job), "--step", "render"]) == 2
     assert "--step matte" in capsys.readouterr().err
 
@@ -230,7 +228,6 @@ def test_render_rejects_matte_from_another_take(tmp_path, monkeypatch, capsys):
     job, calls, _ = _matte_setup(tmp_path, monkeypatch, [(1.0, 4.0)])
     make_short.matte_transparent(job)
     (job / "face.mp4").write_bytes(b"a re-recorded take")
-    monkeypatch.setattr(make_short, "PUBLIC_JOB", tmp_path / "public_job")
     assert make_short.main(["transparent", str(job), "--step", "render"]) == 2
     assert "--step matte" in capsys.readouterr().err
 
@@ -238,7 +235,6 @@ def test_render_rejects_matte_from_another_take(tmp_path, monkeypatch, capsys):
 def test_render_passes_matte_check_after_fresh_matte(tmp_path, monkeypatch):
     job, calls, _ = _matte_setup(tmp_path, monkeypatch, [(1.0, 4.0)])
     make_short.matte_transparent(job)
-    monkeypatch.setattr(make_short, "PUBLIC_JOB", tmp_path / "public_job")
 
     class Reached(Exception):
         pass
@@ -276,7 +272,6 @@ def _planned_job(tmp_path, monkeypatch):
                         lambda j, w, s=None: {"format": "transparent", "pictures": []})
     monkeypatch.setattr(make_short, "write_transparent_review", lambda e, p: Path(p).write_text("r"))
     make_short.plan_transparent(job)
-    monkeypatch.setattr(make_short, "PUBLIC_JOB", tmp_path / "public_job")
     monkeypatch.setattr(make_short.subprocess, "run", _stop)  # never a real render
     return job
 
@@ -418,6 +413,203 @@ def test_clip_edit_in_pictures_makes_edl_stale(tmp_path, monkeypatch, capsys):
     assert "p.png" in capsys.readouterr().err
 
 
+def _counting_clip_prep(monkeypatch, text="so this pan works"):
+    import content.scripts.video.prep.transcribe as tr
+    calls = {"cut": 0, "words": []}
+
+    def fake_tx(path, **k):
+        calls["words"].append(k)
+        return words_from(text)
+
+    def fake_cut(s, w, d):
+        calls["cut"] += 1
+        Path(d).write_bytes(b"v")
+
+    monkeypatch.setattr(tr, "transcribe", fake_tx)
+    monkeypatch.setattr(make_short, "cut_window", fake_cut)
+    return calls
+
+
+def test_clip_prep_listens_for_ums_with_the_bigger_model(tmp_path, monkeypatch):
+    job = _cjob(tmp_path)
+    data = json.loads((job / "clip.json").read_text())
+    (job / "clip.json").write_text(json.dumps({**data, "vocab": ["CRO", "stat sig"]}))
+    calls = _counting_clip_prep(monkeypatch)
+    make_short.prep_clip(job)
+    k = calls["words"][0]
+    assert k["model"] == "medium.en"
+    assert k["condition_on_previous_text"] is False
+    assert k["initial_prompt"].startswith("Um, so, uh") and "stat sig" in k["initial_prompt"]
+
+
+def test_clip_prep_keeps_hand_fixed_words(tmp_path, monkeypatch, capsys):
+    job = _cjob(tmp_path)
+    calls = _counting_clip_prep(monkeypatch)
+    make_short.prep_clip(job)
+    (job / "words.json").write_text('[{"text": "fixed", "start": 0, "end": 1}]')
+    capsys.readouterr()
+    make_short.prep_clip(job)
+    assert calls["cut"] == 1 and len(calls["words"]) == 1  # nothing redone
+    assert "fixed" in (job / "words.json").read_text()
+    out = capsys.readouterr().out
+    assert "kept your words.json (hand fixes stay); --fresh-words to redo" in out
+
+
+def test_clip_prep_fresh_words_backs_up_the_old_ones(tmp_path, monkeypatch):
+    job = _cjob(tmp_path)
+    calls = _counting_clip_prep(monkeypatch)
+    make_short.prep_clip(job)
+    (job / "words.json").write_text('[{"text": "fixed", "start": 0, "end": 1}]')
+    make_short.prep_clip(job, fresh_words=True)
+    assert calls["cut"] == 1 and len(calls["words"]) == 2  # window kept, words redone
+    assert "fixed" in (job / "words-old.json").read_text()
+    assert "fixed" not in (job / "words.json").read_text()
+
+
+def test_clip_prep_new_window_recuts_and_relistens(tmp_path, monkeypatch):
+    job = _cjob(tmp_path)
+    calls = _counting_clip_prep(monkeypatch)
+    make_short.prep_clip(job)
+    (job / "words.json").write_text('[{"text": "fixed", "start": 0, "end": 1}]')
+    data = json.loads((job / "clip.json").read_text())
+    (job / "clip.json").write_text(json.dumps({**data, "window": [5, 30]}))
+    make_short.prep_clip(job)
+    assert calls["cut"] == 2 and len(calls["words"]) == 2
+    assert "fixed" in (job / "words-old.json").read_text()
+    assert json.loads((job / "podcast.json").read_text())["window"] == [5.0, 30.0]
+
+
+def test_clip_prep_recuts_when_podcast_is_missing(tmp_path, monkeypatch):
+    job = _cjob(tmp_path)
+    calls = _counting_clip_prep(monkeypatch)
+    make_short.prep_clip(job)
+    (job / "podcast.mp4").unlink()
+    make_short.prep_clip(job)
+    assert calls["cut"] == 2
+
+
+def test_whisper_model_default_depends_on_the_format(tmp_path, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(make_short, "prep_clip", lambda job, model, fresh_words=False: seen.update(clip=(model, fresh_words)))
+    monkeypatch.setattr(make_short, "prep_long", lambda job, model: seen.update(long=model))
+    monkeypatch.setattr(make_short, "prep", lambda job, model: seen.update(ranking=model))
+    make_short.main(["clip", str(tmp_path), "--step", "prep"])
+    make_short.main(["long", str(tmp_path), "--step", "prep"])
+    make_short.main(["ranking", str(tmp_path), "--step", "prep"])
+    assert seen == {"clip": ("medium.en", False), "long": "small", "ranking": "small"}
+    make_short.main(["clip", str(tmp_path), "--step", "prep", "--whisper-model", "small", "--fresh-words"])
+    assert seen["clip"] == ("small", True)
+
+
+# ---- edited clip: stills for approval ----
+def _clip_edl_for_stills():
+    return {
+        "format": "clip", "fps": 30, "duration": 30.0,
+        "screens": [
+            {"show": "text", "outStart": 6.0, "outEnd": 8.0,
+             "layout": {"small": ["the downside is"], "big": ["almost", "nothing"]}},
+            {"show": "chart", "outStart": 12.0, "outEnd": 16.0, "title": "the levers",
+             "chart": {"kind": "list", "items": [{"text": "free gifts", "at": 0.5}]}},
+            {"show": "proof", "outStart": 20.0, "outEnd": 24.0, "shot": "job/pictures/cart.png"},
+        ],
+        "shots": [{"outStart": 0, "outEnd": 4.0, "zoom": 1.0, "x": 0.5, "y": 0.5},
+                  {"outStart": 4.0, "outEnd": 9.0, "zoom": 1.6, "x": 0.3, "y": 0.4},
+                  {"outStart": 9.0, "outEnd": 30.0, "zoom": 1.0, "x": 0.5, "y": 0.5}],
+        "units": [
+            {"text": "so we tried", "key": False, "outStart": 0.0, "outEnd": 1.0},
+            {"text": "free gifts", "key": True, "outStart": 1.0, "outEnd": 2.0},
+            {"text": "and the offer", "key": False, "outStart": 2.0, "outEnd": 3.0},
+            {"text": "then shipping", "key": False, "outStart": 9.0, "outEnd": 10.0},
+            {"text": "and pricing", "key": False, "outStart": 17.0, "outEnd": 18.0},
+            {"text": "really worth it", "key": False, "outStart": 26.0, "outEnd": 27.0},
+        ],
+    }
+
+
+def test_clip_still_picks_cover_screens_close_shot_and_captions():
+    picks = make_short.clip_still_picks(_clip_edl_for_stills())
+    frames = [f for f, _ in picks]
+    labels = [lb for _, lb in picks]
+    assert frames == sorted(frames) and len(set(frames)) == len(frames)
+    assert (210, "00:07 — text-only: ALMOST NOTHING") in picks
+    assert (420, "00:14 — chart: the levers") in picks
+    assert (660, "00:22 — example picture") in picks
+    assert (195, "00:06 — close shot") in picks
+    assert (45, "00:01 — captions: FREE GIFTS") in picks
+    caps = [lb for lb in labels if "captions:" in lb and "FREE GIFTS" not in lb]
+    assert len(caps) == 2
+    assert all(".png" not in lb for lb in labels)
+
+
+def test_clip_still_picks_without_screens_or_close_shots():
+    edl = {"format": "clip", "fps": 30, "duration": 5.0, "screens": [],
+           "shots": [{"outStart": 0, "outEnd": 5.0, "zoom": 1.0, "x": 0.5, "y": 0.5}],
+           "units": [{"text": "just words", "key": False, "outStart": 0.0, "outEnd": 1.0}]}
+    assert make_short.clip_still_picks(edl) == [(15, "00:00 — captions: just words")]
+
+
+def test_stills_step_only_for_clip(tmp_path, capsys):
+    for fmt in ("ranking", "transparent", "long"):
+        assert make_short.main([fmt, str(tmp_path), "--step", "stills"]) == 2
+    assert "Only the edited clip has a stills step" in capsys.readouterr().err
+
+
+def test_stills_refuse_stale_edl(tmp_path, monkeypatch, capsys):
+    job = _cjob(tmp_path)
+    _fake_clip_prep(monkeypatch)
+    make_short.prep_clip(job)
+    (job / "edl.json").write_text(json.dumps(_clip_edl_for_stills()))
+    _newer(job / "screens.json")
+    monkeypatch.setattr(make_short.subprocess, "run", _stop)
+    assert make_short.main(["clip", str(job), "--step", "stills"]) == 2
+    assert "--step plan" in capsys.readouterr().err
+
+
+def test_stills_bundle_once_and_draw_each_pick(tmp_path, monkeypatch):
+    job = _cjob(tmp_path)
+    _fake_clip_prep(monkeypatch)
+    make_short.prep_clip(job)
+    (job / "edl.json").write_text(json.dumps(_clip_edl_for_stills()))
+    _newer(job / "edl.json", 60)
+    cmds = []
+
+    def run(cmd, **kw):
+        cmds.append(cmd)
+        if "still" in cmd:
+            Image.new("RGB", (108, 192), "white").save(cmd[5])
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(make_short.subprocess, "run", run)
+    assert make_short.main(["clip", str(job), "--step", "stills"]) == 0
+    public = job.resolve() / ".stage" / "public"
+    bundles = [c for c in cmds if "bundle" in c]
+    stills = [c for c in cmds if "still" in c]
+    assert len(bundles) == 1 and f"--public-dir={public}" in bundles[0]
+    picks = make_short.clip_still_picks(_clip_edl_for_stills())
+    assert len(stills) == len(picks)
+    assert stills[0][3] == str(job.resolve() / ".stage" / "bundle") and stills[0][4] == "EditedClip"
+    assert f"--frame={picks[0][0]}" in stills[0]
+    assert (job / "stills" / "still-01.png").exists() and (job / "stills" / "sheet-1.png").exists()
+
+
+def test_stills_failure_is_plain(tmp_path, monkeypatch, capsys):
+    job = _cjob(tmp_path)
+    _fake_clip_prep(monkeypatch)
+    make_short.prep_clip(job)
+    (job / "edl.json").write_text(json.dumps(_clip_edl_for_stills()))
+    _newer(job / "edl.json", 60)
+
+    def run(cmd, **kw):
+        if "still" in cmd:
+            raise subprocess.CalledProcessError(1, cmd)
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(make_short.subprocess, "run", run)
+    assert make_short.main(["clip", str(job), "--step", "stills"]) == 3
+    err = capsys.readouterr().err
+    assert "couldn't draw the still" in err and "Traceback" not in err
+
+
 def test_ranking_cli_on_clip_job_exits_2(tmp_path, capsys):
     (tmp_path / "edl.json").write_text(json.dumps({"format": "clip"}))
     assert make_short.main(["ranking", str(tmp_path), "--step", "render"]) == 2
@@ -429,7 +621,6 @@ def test_ranking_render_without_shots_folder_exits_2(tmp_path, monkeypatch, caps
     job.mkdir()
     (job / "edl.json").write_text(json.dumps({"format": "ranking"}))
     (job / "face.mp4").write_bytes(b"f")
-    monkeypatch.setattr(make_short, "PUBLIC_JOB", tmp_path / "public_job")
     monkeypatch.setattr(make_short.subprocess, "run", _stop)
     assert make_short.main(["ranking", str(job), "--step", "render"]) == 2
     assert "shots folder" in capsys.readouterr().err
@@ -473,7 +664,6 @@ def test_long_render_refuses_stale_edl(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(make_short, "write_long_review", lambda e, p: Path(p).write_text("r"))
     make_short.plan_long(job)
     assert (job / "edl.json").exists() and (job / "review.md").exists()
-    monkeypatch.setattr(make_short, "PUBLIC_JOB", tmp_path / "public_job")
     monkeypatch.setattr(make_short.subprocess, "run", _stop)
     _newer(job / "moments.json")
     assert make_short.main(["long", str(job), "--step", "render"]) == 2
@@ -487,7 +677,6 @@ def test_long_render_refuses_edited_picture(tmp_path, monkeypatch, capsys):
     (job / "pictures").mkdir()
     (job / "pictures" / "p.png").write_bytes(b"x")
     _newer(job / "pictures" / "p.png")
-    monkeypatch.setattr(make_short, "PUBLIC_JOB", tmp_path / "public_job")
     monkeypatch.setattr(make_short.subprocess, "run", _stop)
     assert make_short.main(["long", str(job), "--step", "sheet"]) == 2
     assert make_short.main(["long", str(job), "--step", "render"]) == 2
@@ -509,11 +698,75 @@ def test_stage_long_links_take_and_pictures(tmp_path, monkeypatch):
     (job / "take.mp4").write_bytes(b"take")
     (job / "pictures").mkdir()
     (job / "pictures" / "p.png").write_bytes(b"png")
-    pub = tmp_path / "public_job"
-    monkeypatch.setattr(make_short, "PUBLIC_JOB", pub)
-    make_short._stage_media(job, "long")
+    public = make_short._stage_media(job, "long")
+    assert public == job / ".stage" / "public"
+    pub = public / "job"
     assert (pub / "take.mp4").read_bytes() == b"take"
     assert (pub / "pictures" / "p.png").read_bytes() == b"png"
+    assert os.path.samefile(pub / "take.mp4", job / "take.mp4")  # linked, not copied
+
+
+def test_stage_is_per_job_and_wipes_only_its_own_folder(tmp_path):
+    job = tmp_path / "cjob"
+    job.mkdir()
+    (job / "podcast.mp4").write_bytes(b"pod")
+    (job / "face.mp4").write_bytes(b"face")
+    old = job / ".stage" / "public" / "job" / "stale.txt"
+    old.parent.mkdir(parents=True)
+    old.write_text("old")
+    keep = job / ".stage" / "bundle" / "keep.txt"
+    keep.parent.mkdir(parents=True)
+    keep.write_text("k")
+    public = make_short._stage_media(job, "clip")
+    assert not old.exists() and keep.exists()
+    assert os.path.samefile(public / "job" / "podcast.mp4", job / "podcast.mp4")
+    assert os.path.samefile(public / "job" / "face.mp4", job / "face.mp4")
+    assert not hasattr(make_short, "PUBLIC_JOB")
+
+
+def test_stage_copies_when_linking_fails(tmp_path, monkeypatch):
+    job = tmp_path / "cjob"
+    job.mkdir()
+    (job / "podcast.mp4").write_bytes(b"pod")
+
+    def no_link(a, b):
+        raise OSError("no links here")
+
+    monkeypatch.setattr(make_short.os, "link", no_link)
+    public = make_short._stage_media(job, "clip")
+    assert (public / "job" / "podcast.mp4").read_bytes() == b"pod"
+
+
+def test_render_points_remotion_at_the_jobs_own_folder(tmp_path, monkeypatch):
+    job = _cjob(tmp_path)
+    _fake_clip_prep(monkeypatch)
+    make_short.prep_clip(job)
+    (job / "edl.json").write_text(json.dumps({"format": "clip"}))
+    _newer(job / "edl.json", 60)
+    seen = []
+
+    def run(cmd, **kw):
+        seen.append(cmd)
+        raise _Reached
+
+    monkeypatch.setattr(make_short.subprocess, "run", run)
+    with pytest.raises(_Reached):
+        make_short.render(job, "clip")
+    assert f"--public-dir={job.resolve() / '.stage' / 'public'}" in seen[0]
+
+
+def test_long_bundle_points_at_the_jobs_own_folder(tmp_path, monkeypatch):
+    job = _long_edl_job(tmp_path)
+    seen = []
+
+    def run(cmd, **kw):
+        seen.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(make_short.subprocess, "run", run)
+    make_short._bundle_long(job)
+    assert seen[0][1:3] == ["remotion", "bundle"]
+    assert f"--public-dir={job.resolve() / '.stage' / 'public'}" in seen[0]
 
 
 def test_sheet_labels_plain_words_no_file_names():
@@ -554,7 +807,6 @@ def test_long_render_refuses_new_take(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(make_short, "build_long_edl", lambda j, w, s=None: {"format": "long"})
     monkeypatch.setattr(make_short, "write_long_review", lambda e, p: Path(p).write_text("r"))
     make_short.plan_long(job)
-    monkeypatch.setattr(make_short, "PUBLIC_JOB", tmp_path / "public_job")
     monkeypatch.setattr(make_short.subprocess, "run", _stop)
     _newer(job / "take.mp4")
     assert make_short.main(["long", str(job), "--step", "render"]) == 2
@@ -580,7 +832,6 @@ def test_long_missing_picture_stops_in_plain_words(tmp_path, monkeypatch, capsys
     job = _long_edl_job(tmp_path, [proof])
     (job / "pictures" / "logo.png").write_bytes(b"x")
     _newer(job / "edl.json", 60)
-    monkeypatch.setattr(make_short, "PUBLIC_JOB", tmp_path / "public_job")
     monkeypatch.setattr(make_short.subprocess, "run", _stop)
     assert make_short.main(["long", str(job), "--step", step]) == 2
     err = capsys.readouterr().err
@@ -611,7 +862,6 @@ def _fake_remotion(fail_on):
 def test_long_render_failure_mid_piece_is_plain(tmp_path, monkeypatch, capsys):
     pieces = [{"from": 0, "to": 29}, {"from": 30, "to": 59}, {"from": 60, "to": 89}]
     job = _long_edl_job(tmp_path, pieces=pieces)
-    monkeypatch.setattr(make_short, "PUBLIC_JOB", tmp_path / "public_job")
     monkeypatch.setattr(make_short.subprocess, "run", _fake_remotion({"--frames=30-59"}))
     assert make_short.main(["long", str(job), "--step", "render"]) == 3
     err = capsys.readouterr().err
@@ -622,7 +872,6 @@ def test_long_render_failure_mid_piece_is_plain(tmp_path, monkeypatch, capsys):
 
 def test_long_bundle_failure_is_plain(tmp_path, monkeypatch, capsys):
     job = _long_edl_job(tmp_path)
-    monkeypatch.setattr(make_short, "PUBLIC_JOB", tmp_path / "public_job")
     monkeypatch.setattr(make_short.subprocess, "run", _fake_remotion({"bundle"}))
     assert make_short.main(["long", str(job), "--step", "render"]) == 3
     assert "couldn't prepare the video project" in capsys.readouterr().err
@@ -631,7 +880,6 @@ def test_long_bundle_failure_is_plain(tmp_path, monkeypatch, capsys):
 def test_long_sheet_still_failure_is_plain(tmp_path, monkeypatch, capsys):
     pill = {"show": "number", "outStart": 14, "outEnd": 16, "said": "forty percent", "text": "40%"}
     job = _long_edl_job(tmp_path, [pill])
-    monkeypatch.setattr(make_short, "PUBLIC_JOB", tmp_path / "public_job")
     monkeypatch.setattr(make_short.subprocess, "run", _fake_remotion({"still"}))
     assert make_short.main(["long", str(job), "--step", "sheet"]) == 3
     assert "couldn't draw the still for the number pill at 00:14" in capsys.readouterr().err
@@ -639,7 +887,6 @@ def test_long_sheet_still_failure_is_plain(tmp_path, monkeypatch, capsys):
 
 def test_long_sound_failure_is_plain(tmp_path, monkeypatch, capsys):
     job = _long_edl_job(tmp_path)
-    monkeypatch.setattr(make_short, "PUBLIC_JOB", tmp_path / "public_job")
     monkeypatch.setattr(make_short.subprocess, "run", _fake_remotion(set()))
 
     def bad_audio(*a, **k):
@@ -671,7 +918,6 @@ def _fake_finish(monkeypatch, lufs):
 
 def test_long_render_clears_joined_and_bundle_after_checks(tmp_path, monkeypatch):
     job = _long_edl_job(tmp_path)
-    monkeypatch.setattr(make_short, "PUBLIC_JOB", tmp_path / "public_job")
     _fake_finish(monkeypatch, -14.0)
     assert make_short.main(["long", str(job), "--step", "render"]) == 0
     out = job / "out"
@@ -681,7 +927,6 @@ def test_long_render_clears_joined_and_bundle_after_checks(tmp_path, monkeypatch
 
 def test_long_render_keeps_joined_when_the_check_fails(tmp_path, monkeypatch):
     job = _long_edl_job(tmp_path)
-    monkeypatch.setattr(make_short, "PUBLIC_JOB", tmp_path / "public_job")
     _fake_finish(monkeypatch, -20.0)
     assert make_short.main(["long", str(job), "--step", "render"]) != 0
     assert (job / "out" / "joined.mp4").exists()
@@ -722,3 +967,6 @@ def test_transcribe_passes_carry_over_to_whisper(tmp_path, monkeypatch):
     tr.transcribe(tmp_path / "a.mp4", condition_on_previous_text=False)
     assert calls[0]["condition_on_previous_text"] is True
     assert calls[1]["condition_on_previous_text"] is False
+    assert calls[0]["initial_prompt"] is None
+    tr.transcribe(tmp_path / "a.mp4", initial_prompt="Um, so, uh")
+    assert calls[2]["initial_prompt"] == "Um, so, uh"

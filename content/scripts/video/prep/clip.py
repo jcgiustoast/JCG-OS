@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import subprocess
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from .cuts import Span, keep_spans, to_out, total
@@ -15,14 +15,19 @@ from .pictures import _key, find_phrase
 from .words import Word
 
 CLIP = LAYOUT["clip"]
-VIDEO_W, VIDEO_H = CLIP["video"]["w"], CLIP["video"]["h"]
+SOURCE_W, SOURCE_H = CLIP["source"]["w"], CLIP["source"]["h"]
 FILLERS = set(CLIP["fillers"])
+CUT = CLIP["cut"]
+SHOTS = CLIP["shots"]
+INHERIT = "inherit"  # a part with no "focus" of its own uses the clip's
+UM_PROMPT = "Um, so, uh, I- I think, um, you know, uh, like, hmm..."
 
 
 @dataclass(frozen=True)
 class Part:
     start: str  # first words of the part
     end: str  # last words of the part
+    focus: object = INHERIT  # (x, y) of the face to move in on; None = no close shots in this part
 
 
 @dataclass(frozen=True)
@@ -31,6 +36,26 @@ class ClipSpec:
     window: tuple[float, float]  # seconds of the source to cut out
     parts: list[Part]  # kept, in the order they play
     drop: list  # phrases to cut out of any part; {"words", "at"} cuts only the copy said at `at` source seconds
+    vocab: list[str] = field(default_factory=list)  # names and jargon for whisper to spell right
+    focus: tuple[float, float] | None = None  # where the face is, as fractions of the wide frame
+
+
+def um_prompt(vocab: list[str]) -> str:
+    """Whisper copies its prompt's style: one full of ums and restarts makes it write the ums down."""
+    return f"{UM_PROMPT} {', '.join(vocab)}." if vocab else UM_PROMPT
+
+
+def _focus(value, where: str):
+    """{"x", "y"} (fractions 0..1) -> (x, y); null -> None."""
+    if value is None:
+        return None
+    ok = isinstance(value, dict) and all(
+        isinstance(value.get(k), (int, float)) and not isinstance(value.get(k), bool) and 0 <= value[k] <= 1
+        for k in ("x", "y")
+    )
+    if not ok:
+        raise PrepError(f"clip.json: the focus {where} must be {{\"x\": 0.3, \"y\": 0.4}} — fractions of the frame, 0 to 1.")
+    return (float(value["x"]), float(value["y"]))
 
 
 def load_clip(job: Path) -> ClipSpec:
@@ -41,12 +66,21 @@ def load_clip(job: Path) -> ClipSpec:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         s, e = (float(x) for x in data["window"])
-        parts = [Part(str(p["from"]).strip(), str(p["to"]).strip()) for p in data["parts"]]
+        parts = [
+            Part(str(p["from"]).strip(), str(p["to"]).strip(),
+                 _focus(p["focus"], f"of part {n}") if "focus" in p else INHERIT)
+            for n, p in enumerate(data["parts"], start=1)
+        ]
         source = Path(data["source"])
         drop = [
             {"words": str(d["words"]).strip(), "at": float(d["at"])} if isinstance(d, dict) else str(d).strip()
             for d in data.get("drop", [])
         ]
+        vocab = data.get("vocab", [])
+        if not isinstance(vocab, list):
+            raise PrepError('clip.json: "vocab" must be a list of words, e.g. ["CRO", "stat sig"].')
+        vocab = [str(v).strip() for v in vocab if str(v).strip()]
+        focus = _focus(data.get("focus"), "of the clip")
     except (ValueError, KeyError, TypeError) as err:
         raise PrepError(f"clip.json is not valid ({err}). It needs source, window [start, end] and parts.") from err
     if not s < e:
@@ -57,14 +91,15 @@ def load_clip(job: Path) -> ClipSpec:
         raise PrepError("clip.json has an empty phrase.")
     if not source.exists():
         raise PrepError(f"clip.json: the source file is missing: {source}")
-    return ClipSpec(source, (s, e), parts, drop)
+    return ClipSpec(source, (s, e), parts, drop, vocab, focus)
 
 
 def cut_window(source: Path, window: tuple[float, float], dst: Path) -> None:
-    """Cut the window out of the source at 1080x608, 30 fps — scaled to fit, never cropped."""
+    """Cut the window out of the source at 1920x1080, 30 fps — scaled to fit, never cropped.
+    Full HD (not the 1080x608 it's shown at) so close shots stay sharp."""
     vf = (
-        f"scale={VIDEO_W}:{VIDEO_H}:force_original_aspect_ratio=decrease,"
-        f"pad={VIDEO_W}:{VIDEO_H}:(ow-iw)/2:(oh-ih)/2,fps={FPS},format=yuv420p,setsar=1"
+        f"scale={SOURCE_W}:{SOURCE_H}:force_original_aspect_ratio=decrease,"
+        f"pad={SOURCE_W}:{SOURCE_H}:(ow-iw)/2:(oh-ih)/2,fps={FPS},format=yuv420p,setsar=1"
     )
     subprocess.run(
         [
@@ -161,7 +196,7 @@ def _run_spans(words: list[Word], run: list[int], silences) -> list[Span]:
     chosen = [words[i] for i in run]
     lo, hi = chosen[0].start, chosen[-1].end
     quiet = [(max(a, lo), min(b, hi)) for a, b in silences if b > lo and a < hi]
-    spans = keep_spans(chosen, silences=quiet)
+    spans = keep_spans(chosen, max_gap=CUT["maxGap"], pad=CUT["pad"], silences=quiet)
     if not spans:
         return spans
     if run[0] > 0:
@@ -242,6 +277,60 @@ def window_note(spec: ClipSpec) -> dict:
     return {"window": [spec.window[0], spec.window[1]], "source": str(spec.source)}
 
 
+EPS = 1e-6
+WIDE = (1.0, 0.5, 0.5)  # zoom, x, y
+
+
+def _switch(t: float, duration: float, joins: list[float], word_starts: list[float]) -> float | None:
+    """Where the shot that starts at t should end: ~target s on, within [minShot, maxShot], never
+    leaving a tail shorter than minShot. A span join hides the switch best, then a word start."""
+    lo = t + SHOTS["minShot"]
+    hi = min(t + SHOTS["maxShot"], duration - SHOTS["minShot"])
+    if hi < lo - EPS:
+        return None
+    want = t + SHOTS["target"]
+    for options in (joins, word_starts):
+        inside = [x for x in options if lo - EPS <= x <= hi + EPS]
+        if inside:
+            return min(inside, key=lambda x: (abs(x - want), x))
+    return min(max(want, lo), hi)
+
+
+def plan_shots(spans: list[dict], duration: float, focus_per_part: list, word_starts: list[float]) -> list[dict]:
+    """Camera moves for the clip: wide and close shots take turns every ~4 s, covering 0..duration.
+
+    A close shot moves in on its part's focus (x, y as fractions of the frame); a part with no
+    focus (None) stays wide, so a close shot reaching into it is wide too. Neighbours that end up
+    the same are merged, so no focus anywhere gives one wide shot."""
+    duration = round(duration, 3)
+    part_starts = [0.0] + [s["outStart"] for s in spans if s.get("hard")]
+    parts = [
+        (a, part_starts[k + 1] if k + 1 < len(part_starts) else duration, focus_per_part[k] if k < len(focus_per_part) else None)
+        for k, a in enumerate(part_starts)
+    ]
+    joins = sorted(s["outStart"] for s in spans if s["outStart"] > EPS)
+    cuts = [0.0]
+    if any(f is not None for f in focus_per_part):
+        while (nxt := _switch(cuts[-1], duration, joins, word_starts)) is not None:
+            cuts.append(nxt)
+    cuts.append(duration)
+    shots = []
+    for k, (a, b) in enumerate(zip(cuts, cuts[1:])):
+        look = WIDE
+        if k % 2 == 1:
+            touched = [f for pa, pb, f in parts if pa < b - EPS and pb > a + EPS]
+            at_start = next((f for pa, pb, f in parts if pa - EPS <= a < pb - EPS), None)
+            if touched and all(f is not None for f in touched) and at_start is not None:
+                look = (SHOTS["close"], at_start[0], at_start[1])
+        if shots and (shots[-1]["zoom"], shots[-1]["x"], shots[-1]["y"]) == look:
+            shots[-1]["outEnd"] = round(b, 3)
+            continue
+        shots.append({"outStart": round(a, 3), "outEnd": round(b, 3), "zoom": look[0], "x": look[1], "y": look[2]})
+    if len(shots) > 1 and shots[-1]["outEnd"] - shots[-1]["outStart"] < SHOTS["minShot"] - EPS:
+        shots[-2]["outEnd"] = shots.pop()["outEnd"]
+    return shots
+
+
 def _proof(job: Path, s: dict) -> dict:
     img_w, img_h = image_size(job / "pictures" / s["picture"])
     pr = CLIP["proof"]
@@ -249,15 +338,41 @@ def _proof(job: Path, s: dict) -> dict:
     w, h = round(img_w * scale), round(img_h * scale)
     box = {"x": pr["x"] + (pr["w"] - w) // 2, "y": pr["y"], "w": w, "h": h}
     u = s["underline"]
-    cap_y = box["y"] + h + 40
     return {
         "shot": f"job/pictures/{s['picture']}",
         "imgW": img_w,
         "imgH": img_h,
         "box": box,
         "underline": {"x": round(u["x"] * scale, 1), "y": round(u["y"] * scale, 1), "w": round(u["w"] * scale, 1)},
-        "captionBox": {"x": 60, "y": cap_y, "w": 880, "h": SAFE["y"] + SAFE["h"] - cap_y},
+        "captionBox": _caption_box(box["y"] + h),
     }
+
+
+def _caption_box(top: int) -> dict:
+    """Where captions keep running under a picture or chart that ends at `top`."""
+    y = top + 40
+    return {"x": 60, "y": y, "w": 880, "h": SAFE["y"] + SAFE["h"] - y}
+
+
+def _chart(s: dict) -> dict:
+    ch = CLIP["chart"]
+    box = {"x": ch["x"], "y": ch["y"], "w": ch["w"], "h": ch["h"]}
+    return {"title": s["title"], "box": box, "captionBox": _caption_box(box["y"] + box["h"]), "chart": s["chart"]}
+
+
+def check_screen_limits(placed: list[dict], duration: float) -> None:
+    """Screens are the seasoning, not the meal: each one short, all of them half the clip at most."""
+    lim = CLIP["screenLimits"]
+    for n, s in enumerate(placed, start=1):
+        length = s["outEnd"] - s["outStart"]
+        if length > lim["maxSeconds"] + EPS:
+            raise PrepError(
+                f"Screen {n} lasts {length:.1f} s; {lim['maxSeconds']:g} s at most — split it or end it sooner"
+            )
+    covered = sum(s["outEnd"] - s["outStart"] for s in placed)
+    if duration > 0 and covered > lim["maxShare"] * duration + EPS:
+        most = "half" if lim["maxShare"] == 0.5 else f"{round(lim['maxShare'] * 100)}%"
+        raise PrepError(f"Screens cover {round(100 * covered / duration)}% of the clip; keep them to {most} or less")
 
 
 def build_clip_edl(job: Path, words: list[Word], silences=None) -> dict:
@@ -270,7 +385,7 @@ def build_clip_edl(job: Path, words: list[Word], silences=None) -> dict:
     if made != window_note(spec):
         raise PrepError("the window changed — run --step prep again")
     if silences is None:
-        silences = detect_silences(job / "podcast.mp4")
+        silences = detect_silences(job / "podcast.mp4", min_len=CUT["maxGap"])
     fixes = load_fixes(job)
     words = merge_fixes(words, fixes)
     parts_idx = select_parts(words, spec)
@@ -281,17 +396,23 @@ def build_clip_edl(job: Path, words: list[Word], silences=None) -> dict:
     duration = round(max((s["outStart"] + s["srcEnd"] - s["srcStart"] for s in spans), default=0.0), 3)
     sc = scr.load_screens(job)
     placed = scr.place_screens(kept, ktimes, sc, duration)
+    check_screen_limits(placed, duration)
     screens = []
     for p in placed:
         base = {"show": p["show"], "outStart": p["outStart"], "outEnd": p["outEnd"]}
         if p["show"] == "text":
             base["layout"] = scr.fit_text_screen(p["small"], p["big"])
+        elif p["show"] == "chart":
+            base.update(_chart(p))
         else:
             base.update(_proof(job, p))
         screens.append(base)
     text_spans = [(s["outStart"], s["outEnd"]) for s in screens if s["show"] == "text"]
-    units = scr.caption_units(kept, ktimes, sc["key"], lambda t: t, text_spans)
+    edges = [t for s in screens for t in (s["outStart"], s["outEnd"])]
+    units = scr.caption_units(kept, ktimes, sc["key"], lambda t: t, text_spans, breaks=edges)
     parts = [_join([words[i].text for i in idx if i in times]) for idx in parts_idx]
+    focus = [spec.focus if p.focus == INHERIT else p.focus for p in spec.parts]
+    shots = plan_shots(spans, duration, focus, [t[0] for t in ktimes])
     v = CLIP["video"]
     c = CLIP["caption"]
     return {
@@ -305,11 +426,24 @@ def build_clip_edl(job: Path, words: list[Word], silences=None) -> dict:
         "safe": SAFE,
         "caption": {"x": 60, "y": c["y"], "w": 880, "h": c["h"]},
         "spans": spans,
+        "shots": shots,
         "units": units,
         "screens": screens,
         "parts": parts,
         "keys": list(sc["key"]),
     }
+
+
+def chart_words(chart: dict) -> str:
+    """What a chart shows, in plain words: the list items, the bars, or the line's shape and labels."""
+    if chart["kind"] == "list":
+        return ", ".join(i["text"] for i in chart["items"])
+    if chart["kind"] == "bars":
+        return ", ".join(f"{i['label']} ({i['value']:g})" for i in chart["items"])
+    labels = chart.get("labels", {})
+    said = [f"{k}: {v}" for k, v in labels.items()]
+    shape = {"climb": "climbing", "spike": "spiking", "swing": "swinging", "drop": "dropping"}[chart["shape"]]
+    return f"a {shape} line" + (f" ({'; '.join(said)})" if said else "")
 
 
 def write_clip_review(edl: dict, path: Path) -> None:
@@ -326,6 +460,8 @@ def write_clip_review(edl: dict, path: Path) -> None:
             lay = s["layout"]
             small = " / ".join(lay["small"]) or "nothing"
             lines.append(f"- text-only {at}: small: {small}; BIG: {' '.join(lay['big']).upper()}")
+        elif s["show"] == "chart":
+            lines.append(f"- chart ({s['chart']['kind']}) {at}: {s['title']} — {chart_words(s['chart'])}")
         else:
             lines.append(f"- proof picture {Path(s['shot']).name} {at}, with the red line under the marked words")
     if not edl["screens"]:
@@ -333,5 +469,5 @@ def write_clip_review(edl: dict, path: Path) -> None:
     out = []
     for u in edl["units"]:
         out.append(u["text"].upper() if u["key"] else u["text"])
-    lines += ["", "## Captions as they appear", "", " ".join(out), ""]
+    lines += ["", "## Captions as they appear (one group at a time)", "", " / ".join(out), ""]
     Path(path).write_text(chr(10).join(lines), encoding="utf-8")

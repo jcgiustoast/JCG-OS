@@ -13,12 +13,19 @@ plan   -> edl.json, review.md (needs headline.txt and Claude's pictures.json)
 matte  -> matte/*.webm (cut-out of Juan for each full-screen picture, GPU)
 render -> as ranking; "all" for transparent = plan, matte, render
 
-    python content/scripts/video/make_short.py clip <job_dir> --step prep|plan|render|all
+    python content/scripts/video/make_short.py clip <job_dir> --step prep|plan|stills|render|all [--fresh-words]
 
-Job folder: clip.json (hand-written: source, window, parts, drop), screens.json, pictures/, fixes.json.
-prep   -> podcast.mp4 (window cut wide, 1080x608), podcast.json, words.json, screens.json (stub, never overwritten)
-plan   -> edl.json, review.md (needs clip.json and screens.json)
+Job folder: clip.json (hand-written: source, window, parts, drop; optional vocab, focus, per-part focus),
+screens.json (key words; text, proof and chart screens), pictures/, fixes.json.
+prep   -> podcast.mp4 (window cut wide, 1920x1080; only re-cut when the window changes), podcast.json,
+          words.json (whisper medium.en listening for ums; kept if it exists, so hand fixes stay —
+          --fresh-words redoes it and keeps the old one as words-old.json), screens.json (stub, never overwritten)
+plan   -> edl.json (spans, shots, caption groups, screens), review.md (needs clip.json and screens.json)
+stills -> stills/still-01.png, ... and stills/sheet-1.png (every screen, a close shot, a few captions)
 render -> as ranking; "all" for clip = plan, render. No matte step.
+
+Every render reads the job's own media folder (<job>/.stage/public, passed as --public-dir).
+--whisper-model defaults to medium.en for clip and small for the others.
 
     python content/scripts/video/make_short.py long <job_dir> --step prep|plan|sheet|render|all
 
@@ -55,9 +62,11 @@ from content.scripts.video.prep.edl import (  # noqa: E402
 )
 from content.scripts.video.prep import screens as clip_screens  # noqa: E402
 from content.scripts.video.prep.clip import (  # noqa: E402
+    CLIP,
     build_clip_edl,
     cut_window,
     load_clip,
+    um_prompt,
     window_note,
     write_clip_review,
 )
@@ -80,7 +89,9 @@ from content.scripts.video.prep.transparent import (  # noqa: E402
 from content.scripts.video.prep.words import load_words, save_words  # noqa: E402
 
 VIDEO_EXTS = {".mp4", ".mov", ".m4v", ".mkv", ".webm"}
-PUBLIC_JOB = VIDEO_DIR / "public" / "job"
+CLIP_WHISPER = CLIP["whisper"]  # the edited clip listens with a bigger model, so the ums get written down
+WHISPER_DEFAULT = "small"
+STAGE = ".stage"  # each job's own folder Remotion reads from: <job>/.stage/public/job/...
 MATTE_PY = VIDEO_DIR / ".venv-matte" / "Scripts" / "python.exe"
 MATTE_MODEL = VIDEO_DIR / "models" / "rvm_resnet50_fp32.onnx"
 COMPOSITIONS = {"ranking": "Ranking", "transparent": "TransparentBackground", "clip": "EditedClip"}
@@ -161,20 +172,43 @@ def plan_transparent(job: Path) -> Path:
     return edl_path
 
 
-def prep_clip(job: Path, whisper_model: str = "small") -> None:
+def prep_clip(job: Path, whisper_model: str = CLIP_WHISPER, fresh_words: bool = False) -> None:
+    """Cut the window and listen to it — but only redo what changed: podcast.mp4 when the window or
+    source changed, words.json when it's missing, the window changed, or fresh_words (Juan's hand
+    fixes in words.json survive a re-run; the old file is kept as words-old.json)."""
     from content.scripts.video.prep.transcribe import transcribe  # loads whisper; keep lazy
 
     job = Path(job)
     spec = load_clip(job)
     podcast = job / "podcast.mp4"
-    print(f"cutting the window {spec.window[0]:g}-{spec.window[1]:g} s -> podcast.mp4", flush=True)
-    cut_window(spec.source, spec.window, podcast)
-    print(f"transcribing (whisper {whisper_model})", flush=True)
-    words = transcribe(podcast, model=whisper_model)
-    save_words(words, job / "words.json")
-    (job / "podcast.json").write_text(json.dumps(window_note(spec)), encoding="utf-8")
-    for old in ("edl.json", "review.md"):
-        (job / old).unlink(missing_ok=True)
+    note_path = job / "podcast.json"
+    words_path = job / "words.json"
+    try:
+        made = json.loads(note_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        made = None
+    new_window = not podcast.is_file() or made != window_note(spec)
+    if new_window:
+        note_path.unlink(missing_ok=True)  # a half-cut file must never pass as the right window
+        print(f"cutting the window {spec.window[0]:g}-{spec.window[1]:g} s -> podcast.mp4", flush=True)
+        cut_window(spec.source, spec.window, podcast)
+        note_path.write_text(json.dumps(window_note(spec)), encoding="utf-8")
+    else:
+        print("kept podcast.mp4 (the window didn't change)", flush=True)
+    relisten = new_window or fresh_words or not words_path.exists()
+    if relisten:
+        if words_path.exists():
+            shutil.copy2(words_path, job / "words-old.json")
+            print("old words kept as words-old.json", flush=True)
+        print(f"transcribing (whisper {whisper_model}, listening for ums)", flush=True)
+        words = transcribe(podcast, model=whisper_model, condition_on_previous_text=False,
+                           initial_prompt=um_prompt(spec.vocab))
+        save_words(words, words_path)
+    else:
+        print("kept your words.json (hand fixes stay); --fresh-words to redo", flush=True)
+    if new_window or relisten:  # the old edit list was timed against the old cut or words
+        for old in ("edl.json", "review.md"):
+            (job / old).unlink(missing_ok=True)
     if clip_screens.write_stub(job):
         print("screens.json ready", flush=True)
     else:
@@ -314,23 +348,27 @@ def matte_transparent(job: Path) -> None:
         index_path.write_text(json.dumps(index, indent=1), encoding="utf-8")
 
 
-def _stage_media(job: Path, kind: str = "ranking") -> None:
+def _stage_media(job: Path, kind: str = "ranking") -> Path:
+    """Put this job's media where Remotion reads it: <job>/.stage/public/job/. Each job has its own
+    folder, so two renders at once can't trip over each other. Returns the folder to pass as --public-dir."""
+    job = Path(job)
     if kind in ("ranking", "transparent") and not (job / "shots").is_dir():
         raise PrepError(f"The shots folder is missing in {job}. Put the screenshots in shots/.")
-    if PUBLIC_JOB.exists():
-        shutil.rmtree(PUBLIC_JOB)
-    PUBLIC_JOB.mkdir(parents=True)
-    for name in ("face.mp4", "podcast.mp4"):
+    public = job / STAGE / "public"
+    staged = public / "job"
+    if staged.exists():
+        shutil.rmtree(staged)
+    staged.mkdir(parents=True)
+    for name in ("face.mp4", "podcast.mp4", "take.mp4"):  # videos can be GBs: link them, copy only if that fails
         if (job / name).is_file():
-            shutil.copy2(job / name, PUBLIC_JOB / name)
-    if (job / "take.mp4").is_file():  # the long video's take can be GBs: link it, copy only if that fails
-        try:
-            os.link(job / "take.mp4", PUBLIC_JOB / "take.mp4")
-        except OSError:
-            shutil.copy2(job / "take.mp4", PUBLIC_JOB / "take.mp4")
+            try:
+                os.link(job / name, staged / name)
+            except OSError:
+                shutil.copy2(job / name, staged / name)
     for name in ("shots", "matte", "pictures"):
         if (job / name).is_dir():
-            shutil.copytree(job / name, PUBLIC_JOB / name)
+            shutil.copytree(job / name, staged / name)
+    return public
 
 
 def _npx() -> str:
@@ -407,7 +445,7 @@ def render(job: Path, fmt: str | None = None) -> Path:
         fresh = (job / "matte" / name).exists() and rec and (rec["start"], rec["end"]) == (m["srcStart"], m["srcEnd"]) and rec.get("face") == _face_key(job)
         if not fresh:
             raise PrepError(f"Picture {p['picture']} needs its cut-out but the matte file is missing or out of date. Run --step matte.")
-    _stage_media(job, kind)
+    public = _stage_media(job, kind)
     out_dir = job / "out"
     out_dir.mkdir(exist_ok=True)
     raw_render = out_dir / "render.mp4"
@@ -415,7 +453,7 @@ def render(job: Path, fmt: str | None = None) -> Path:
     started = time.monotonic()
     subprocess.run(
         [_npx(), "remotion", "render", "src/index.ts", COMPOSITIONS[kind], str(raw_render),
-         f"--props={edl_path}"],
+         f"--props={edl_path}", f"--public-dir={public}"],
         cwd=VIDEO_DIR, check=True,
     )
     print(f"remotion render took {time.monotonic() - started:.1f} s", flush=True)
@@ -475,14 +513,15 @@ def _require_pictures(job: Path, edl: dict) -> None:
 def _bundle_long(job: Path) -> Path:
     """Stage take.mp4 + pictures/, then build the Remotion bundle once (pieces and stills share it)."""
     job = Path(job).resolve()
-    _stage_media(job, "long")
+    public = _stage_media(job, "long")
     bundle = job / "out" / "bundle"
     if bundle.exists():
         shutil.rmtree(bundle)
     bundle.parent.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
     try:
-        subprocess.run([_npx(), "remotion", "bundle", "src/index.ts", "--out-dir", str(bundle)],
+        subprocess.run([_npx(), "remotion", "bundle", "src/index.ts", "--out-dir", str(bundle),
+                        f"--public-dir={public}"],
                        cwd=VIDEO_DIR, check=True)
     except (subprocess.CalledProcessError, OSError) as e:
         raise StepFailed("couldn't prepare the video project for Remotion (the bundle step stopped) — "
@@ -543,6 +582,115 @@ def sheet_long(job: Path, bundle: Path | None = None) -> list[Path]:
     pages = contact_sheet(stills, labels, sheet_dir)
     for p in pages:
         print(f"sheet: {p}", flush=True)
+    return pages
+
+
+CLIP_SCREEN_NAMES = {"proof": "example picture"}
+
+
+def _clip_screen_label(s: dict) -> str:
+    if s["show"] == "text":
+        return f"text-only: {' '.join(s['layout']['big']).upper()}"
+    if s["show"] == "chart":
+        return f"chart: {s['title']}"
+    return CLIP_SCREEN_NAMES.get(s["show"], s["show"])
+
+
+def clip_still_picks(edl: dict) -> list[tuple[int, str]]:
+    """(frame, plain label) for the approval stills: the middle of each screen, the middle of the
+    first close shot, the first big key word and two ordinary caption groups spread over the clip
+    (ones not under a screen). In time order, one per frame."""
+    fps = edl["fps"]
+    screens = edl.get("screens", [])
+    picks: list[tuple[int, str]] = []
+
+    def add(m: dict, what: str) -> None:
+        frame = _mid_frame(m, fps)
+        picks.append((frame, f"{_mmss(frame / fps)} — {what}"))
+
+    for s in screens:
+        add(s, _clip_screen_label(s))
+    close = next((sh for sh in edl.get("shots", []) if sh["zoom"] > 1), None)
+    if close:
+        add(close, "close shot")
+    units = edl.get("units", [])
+    key = next((u for u in units if u["key"]), None)
+    if key:
+        add(key, f"captions: {key['text'].upper()}")
+
+    def bare(u: dict) -> bool:
+        mid = (u["outStart"] + u["outEnd"]) / 2
+        return not any(s["outStart"] <= mid < s["outEnd"] for s in screens)
+
+    groups = [u for u in units if not u["key"] and bare(u)]
+    if groups:
+        for u in {id(groups[len(groups) // 3]): groups[len(groups) // 3],
+                  id(groups[2 * len(groups) // 3]): groups[2 * len(groups) // 3]}.values():
+            add(u, f"captions: {u['text']}")
+    seen: set[int] = set()
+    out = []
+    for frame, label in sorted(picks):
+        if frame not in seen:
+            seen.add(frame)
+            out.append((frame, label))
+    return out
+
+
+def _bundle_clip(job: Path) -> Path:
+    """Stage the clip's media, then build the Remotion bundle once for all the stills."""
+    public = _stage_media(job, "clip")
+    bundle = job / STAGE / "bundle"
+    if bundle.exists():
+        shutil.rmtree(bundle)
+    started = time.monotonic()
+    try:
+        subprocess.run([_npx(), "remotion", "bundle", "src/index.ts", "--out-dir", str(bundle),
+                        f"--public-dir={public}"],
+                       cwd=VIDEO_DIR, check=True)
+    except (subprocess.CalledProcessError, OSError) as e:
+        raise StepFailed("couldn't prepare the video project for Remotion (the bundle step stopped) — "
+                         "run the step again; if it stops again, the messages above say why") from e
+    print(f"remotion bundle took {time.monotonic() - started:.1f} s", flush=True)
+    return bundle
+
+
+def stills_clip(job: Path) -> list[Path]:
+    """A few frames of the finished clip — every screen, a close shot, some captions — on a contact
+    sheet in stills/, for Juan to look at before the full render."""
+    job = Path(job).resolve()
+    edl_path = job / "edl.json"
+    if not edl_path.exists():
+        raise PrepError(f"No edl.json in {job}. Run --step plan first.")
+    edl = json.loads(edl_path.read_text(encoding="utf-8"))
+    if edl.get("format") != "clip":
+        raise PrepError(f"this job's edit list is a {edl.get('format', 'ranking')} short, not clip.")
+    _require_fresh_edl(job, _clip_inputs(job))
+    picks = clip_still_picks(edl)
+    out = job / "stills"
+    out.mkdir(exist_ok=True)
+    for old in out.glob("still-*.png"):
+        old.unlink()
+    if not picks:
+        print("nothing to show, so no stills", flush=True)
+        return []
+    bundle = _bundle_clip(job)
+    stills, labels = [], []
+    for n, (frame, label) in enumerate(picks, start=1):
+        still = out / f"still-{n:02d}.png"
+        try:
+            subprocess.run(
+                [_npx(), "remotion", "still", str(bundle), COMPOSITIONS["clip"], str(still),
+                 f"--props={edl_path}", f"--frame={frame}"],
+                cwd=VIDEO_DIR, check=True,
+            )
+        except (subprocess.CalledProcessError, OSError) as e:
+            raise StepFailed(f"couldn't draw the still at {label.split(' — ')[0]} — run stills again; "
+                             "if it stops again, the messages above say why") from e
+        stills.append(still)
+        labels.append(label)
+    pages = contact_sheet(stills, labels, out, tile=(360, 640))
+    for p in pages:
+        print(f"stills: {p}", flush=True)
     return pages
 
 
@@ -614,18 +762,25 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("format", choices=["ranking", "transparent", "clip", "long"])
     ap.add_argument("job", type=Path)
-    ap.add_argument("--step", choices=["prep", "plan", "matte", "sheet", "render", "all"], default="all")
-    ap.add_argument("--whisper-model", default="small")
+    ap.add_argument("--step", choices=["prep", "plan", "matte", "sheet", "stills", "render", "all"], default="all")
+    ap.add_argument("--whisper-model", default=None,
+                    help=f"speech model for prep (default: {CLIP_WHISPER} for clip, {WHISPER_DEFAULT} otherwise)")
+    ap.add_argument("--fresh-words", action="store_true",
+                    help="clip prep: transcribe again even though words.json exists (it is kept as words-old.json)")
     args = ap.parse_args(argv)
+    model = args.whisper_model or (CLIP_WHISPER if args.format == "clip" else WHISPER_DEFAULT)
 
     try:
         if args.step == "sheet" and args.format != "long":
             raise PrepError(f"Only the long video has a sheet step, not the {args.format} short.")
+        if args.step == "stills" and args.format != "clip":
+            what = "long video" if args.format == "long" else f"{args.format} short"
+            raise PrepError(f"Only the edited clip has a stills step, not the {what}.")
         if args.format == "long":
             if args.step == "matte":
                 raise PrepError("The long video has no matte step. Use prep, plan, sheet or render.")
             if args.step == "prep":
-                prep_long(args.job, args.whisper_model)
+                prep_long(args.job, model)
             elif args.step == "plan":
                 plan_long(args.job)
             elif args.step == "sheet":
@@ -643,17 +798,19 @@ def main(argv: list[str] | None = None) -> int:
             if args.step in ("plan", "matte"):
                 raise PrepError(f"The ranking short has no {args.step} step. Use prep or render.")
             if args.step in ("prep", "all"):
-                prep(args.job, args.whisper_model)
+                prep(args.job, model)
         elif args.format == "clip":
             if args.step == "matte":
-                raise PrepError("The edited clip has no matte step. Use prep, plan or render.")
+                raise PrepError("The edited clip has no matte step. Use prep, plan, stills or render.")
             if args.step == "prep":
-                prep_clip(args.job, args.whisper_model)
+                prep_clip(args.job, model, fresh_words=args.fresh_words)
             if args.step in ("plan", "all"):
                 plan_clip(args.job)
+            if args.step == "stills":
+                stills_clip(args.job)
         else:
             if args.step == "prep":
-                prep_transparent(args.job, args.whisper_model)
+                prep_transparent(args.job, model)
             if args.step in ("plan", "all"):
                 plan_transparent(args.job)
             if args.step in ("matte", "all"):

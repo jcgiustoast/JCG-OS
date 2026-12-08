@@ -1,7 +1,9 @@
-// One spoken unit, centred in its box, popping in over a few frames. Key units
-// are big purple Big Shoulders; the rest small white Archivo.
+// One spoken unit, centred in its box. Key units are big purple Big Shoulders
+// that bounce in (overshoot to ~1.1, settle at 1.0); the rest are small white
+// Archivo word groups (2-3 words, may wrap to two balanced lines) that pop in
+// over a few frames.
 import React from "react";
-import { Sequence, interpolate, useCurrentFrame } from "remotion";
+import { Sequence, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import { Box, Unit, toFrame } from "../edl";
 import { CAPTION_FONT, TITLE_FONT } from "../fonts";
 import { LAYOUT } from "../layout";
@@ -16,8 +18,21 @@ export const usePop = (): { opacity: number; transform: string } => {
   return { opacity: t, transform: `scale(${0.85 + 0.15 * t})` };
 };
 
+// Under-damped spring (damping ratio 0.5): peaks ~6 frames in at ~1.1x,
+// settles by ~12 frames.
+const BOUNCE = { mass: 0.5, stiffness: 200, damping: 10 };
+
+export const useBounce = (): { opacity: number; transform: string } => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const s = spring({ frame, fps, config: BOUNCE });
+  const opacity = interpolate(frame, [0, 2], [0, 1], { extrapolateRight: "clamp", extrapolateLeft: "clamp" });
+  return { opacity, transform: `scale(${0.4 + 0.6 * s})` };
+};
+
 const Pop: React.FC<{ unit: Unit; box: Box }> = ({ unit, box }) => {
   const pop = usePop();
+  const bounce = useBounce();
   return (
     <div
       style={{
@@ -33,7 +48,8 @@ const Pop: React.FC<{ unit: Unit; box: Box }> = ({ unit, box }) => {
     >
       <div
         style={{
-          ...pop,
+          ...(unit.key ? bounce : pop),
+          maxWidth: "100%",
           fontFamily: unit.key ? TITLE_FONT : CAPTION_FONT,
           fontWeight: unit.key ? 800 : 500,
           fontSize: unit.fontSize,

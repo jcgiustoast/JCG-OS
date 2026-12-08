@@ -43,8 +43,11 @@ def wrap_label(text: str, font: ImageFont.FreeTypeFont, limit: int) -> list[str]
     return lines or [""]
 
 
-def contact_sheet(stills: list[Path], labels: list[str], out: Path) -> list[Path]:
-    """Tile the stills into out/sheet-1.png, sheet-2.png, ... (at most 9 per page). Old pages are removed."""
+def contact_sheet(stills: list[Path], labels: list[str], out: Path,
+                  tile: tuple[int, int] = (TILE_W, TILE_H)) -> list[Path]:
+    """Tile the stills into out/sheet-1.png, sheet-2.png, ... (at most 9 per page). Old pages are removed.
+    `tile` is each still's size on the sheet: (360, 640) for the vertical shorts."""
+    tile_w, tile_h = tile
     if len(stills) != len(labels):
         raise ValueError("one label per still")
     out = Path(out)
@@ -52,13 +55,13 @@ def contact_sheet(stills: list[Path], labels: list[str], out: Path) -> list[Path
     for old in out.glob("sheet-*.png"):
         old.unlink()
     font = ImageFont.truetype(str(FONT), FONT_SIZE)
-    cell_w = TILE_W + PAD
+    cell_w = tile_w + PAD
     pages = []
     for p, first in enumerate(range(0, len(stills), PER_PAGE), start=1):
-        chunk = [(s, wrap_label(lb, font, TILE_W))
+        chunk = [(s, wrap_label(lb, font, tile_w))
                  for s, lb in zip(stills[first:first + PER_PAGE], labels[first:first + PER_PAGE])]
         rows = [chunk[i:i + COLS] for i in range(0, len(chunk), COLS)]
-        heights = [TILE_H + LABEL_GAP + max(len(ls) for _, ls in row) * LINE_H + PAD for row in rows]
+        heights = [tile_h + LABEL_GAP + max(len(ls) for _, ls in row) * LINE_H + PAD for row in rows]
         page = Image.new("RGB", (COLS * cell_w, sum(heights)), BG)
         draw = ImageDraw.Draw(page)
         top = 0
@@ -66,9 +69,9 @@ def contact_sheet(stills: list[Path], labels: list[str], out: Path) -> list[Path
             for c, (still, lines) in enumerate(row):
                 x, y = c * cell_w + PAD // 2, top + PAD // 2
                 with Image.open(still) as im:
-                    page.paste(im.convert("RGB").resize((TILE_W, TILE_H), Image.LANCZOS), (x, y))
+                    page.paste(im.convert("RGB").resize((tile_w, tile_h), Image.LANCZOS), (x, y))
                 for k, line in enumerate(lines):
-                    draw.text((x, y + TILE_H + LABEL_GAP + k * LINE_H), line, font=font, fill=INK)
+                    draw.text((x, y + tile_h + LABEL_GAP + k * LINE_H), line, font=font, fill=INK)
             top += h
         path = out / f"sheet-{p}.png"
         page.save(path)

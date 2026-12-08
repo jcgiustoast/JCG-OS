@@ -22,9 +22,9 @@ class Caption:
 
 
 def _clean(token: str) -> str:
-    """lowercase, no punctuation except inner apostrophes."""
+    """lowercase, no punctuation except inner apostrophes; "%" stays ("15%")."""
     t = token.lower().replace("’", "'")
-    t = re.sub(r"[^\w'/]", "", t)
+    t = re.sub(r"[^\w'/%]", "", t)
     return t.strip("'")
 
 

@@ -10,7 +10,7 @@
   "w": 1080,
   "h": 608
  },
- "duration": 12.0,
+ "duration": 30.0,
  "safe": {
   "x": 60,
   "y": 260,
@@ -47,11 +47,17 @@
    "srcEnd": 5.0,
    "outStart": 10.0,
    "hard": true
+  },
+  {
+   "srcStart": 20.0,
+   "srcEnd": 38.0,
+   "outStart": 12.0,
+   "hard": true
   }
  ],
  "units": [
   {
-   "text": "this",
+   "text": "this one",
    "key": false,
    "fontSize": 60,
    "outStart": 0.2,
@@ -65,11 +71,25 @@
    "outEnd": 1.5
   },
   {
-   "text": "email",
+   "text": "email we sent",
    "key": false,
    "fontSize": 60,
    "outStart": 1.5,
-   "outEnd": 3.0
+   "outEnd": 2.4
+  },
+  {
+   "text": "to every buyer",
+   "key": false,
+   "fontSize": 60,
+   "outStart": 2.4,
+   "outEnd": 3.5
+  },
+  {
+   "text": "has worked",
+   "key": false,
+   "fontSize": 60,
+   "outStart": 3.5,
+   "outEnd": 4.2
   },
   {
    "text": "countless times",
@@ -79,25 +99,109 @@
    "outEnd": 5.5
   },
   {
-   "text": "works",
+   "text": "and it still works",
    "key": false,
    "fontSize": 60,
-   "outStart": 6.1,
-   "outEnd": 6.9
+   "outStart": 5.5,
+   "outEnd": 7.0
   },
   {
    "text": "every time",
    "key": false,
    "fontSize": 60,
    "outStart": 9.3,
-   "outEnd": 9.9
+   "outEnd": 10.0
+  },
+  {
+   "text": "conversion stayed flat",
+   "key": false,
+   "fontSize": 60,
+   "outStart": 10.0,
+   "outEnd": 11.5
+  },
+  {
+   "text": "for weeks and",
+   "key": false,
+   "fontSize": 60,
+   "outStart": 11.5,
+   "outEnd": 13.0
+  },
+  {
+   "text": "then it jumped",
+   "key": false,
+   "fontSize": 60,
+   "outStart": 13.0,
+   "outEnd": 15.0
+  },
+  {
+   "text": "tens of millions",
+   "key": true,
+   "fontSize": 130,
+   "outStart": 15.0,
+   "outEnd": 16.0
+  },
+  {
+   "text": "the first store",
+   "key": false,
+   "fontSize": 60,
+   "outStart": 16.0,
+   "outEnd": 17.8
+  },
+  {
+   "text": "then the next",
+   "key": false,
+   "fontSize": 60,
+   "outStart": 17.8,
+   "outEnd": 19.5
+  },
+  {
+   "text": "and the best one",
+   "key": false,
+   "fontSize": 60,
+   "outStart": 19.5,
+   "outEnd": 21.0
+  },
+  {
+   "text": "what moved it",
+   "key": false,
+   "fontSize": 60,
+   "outStart": 21.0,
+   "outEnd": 22.0
+  },
+  {
+   "text": "the offer",
+   "key": false,
+   "fontSize": 60,
+   "outStart": 22.0,
+   "outEnd": 24.0
+  },
+  {
+   "text": "shipping",
+   "key": false,
+   "fontSize": 60,
+   "outStart": 24.0,
+   "outEnd": 26.0
+  },
+  {
+   "text": "more products",
+   "key": false,
+   "fontSize": 60,
+   "outStart": 26.0,
+   "outEnd": 27.5
   },
   {
    "text": "13 pan pack",
    "key": true,
    "fontSize": 150,
-   "outStart": 10.2,
-   "outEnd": 11.2
+   "outStart": 27.5,
+   "outEnd": 29.0
+  },
+  {
+   "text": "that's it",
+   "key": false,
+   "fontSize": 60,
+   "outStart": 29.0,
+   "outEnd": 30.0
   }
  ],
  "screens": [
@@ -142,12 +246,135 @@
     "bigSize": 170,
     "lineHeight": 1.0
    }
+  },
+  {
+   "show": "chart",
+   "outStart": 10.0,
+   "outEnd": 15.0,
+   "title": "Conversion after the free gift",
+   "box": {
+    "x": 60,
+    "y": 300,
+    "w": 880,
+    "h": 700
+   },
+   "captionBox": {
+    "x": 60,
+    "y": 1040,
+    "w": 880,
+    "h": 440
+   },
+   "chart": {
+    "kind": "line",
+    "shape": "climb",
+    "labels": {
+     "target": "significance",
+     "end": "tens of millions"
+    }
+   }
+  },
+  {
+   "show": "chart",
+   "outStart": 16.0,
+   "outEnd": 21.0,
+   "title": "Revenue per store",
+   "box": {
+    "x": 60,
+    "y": 300,
+    "w": 880,
+    "h": 700
+   },
+   "captionBox": {
+    "x": 60,
+    "y": 1040,
+    "w": 880,
+    "h": 440
+   },
+   "chart": {
+    "kind": "bars",
+    "items": [
+     {
+      "label": "$2M",
+      "value": 2,
+      "at": 0.3
+     },
+     {
+      "label": "$5M",
+      "value": 5,
+      "at": 1.8
+     },
+     {
+      "label": "$9M",
+      "value": 9,
+      "at": 3.5
+     }
+    ]
+   }
+  },
+  {
+   "show": "chart",
+   "outStart": 22.0,
+   "outEnd": 27.5,
+   "title": "What moved the needle",
+   "box": {
+    "x": 60,
+    "y": 300,
+    "w": 880,
+    "h": 700
+   },
+   "captionBox": {
+    "x": 60,
+    "y": 1040,
+    "w": 880,
+    "h": 440
+   },
+   "chart": {
+    "kind": "list",
+    "items": [
+     {
+      "text": "the offer",
+      "at": 0.2
+     },
+     {
+      "text": "shipping",
+      "at": 2.2
+     },
+     {
+      "text": "more products",
+      "at": 4.2
+     }
+    ]
+   }
   }
  ],
  "parts": [],
  "keys": [
   "post-purchase",
   "countless times",
+  "tens of millions",
   "13 pan pack"
+ ],
+ "shots": [
+  {
+   "outStart": 0.0,
+   "outEnd": 4.0,
+   "zoom": 1.0,
+   "x": 0.5,
+   "y": 0.5
+  },
+  {
+   "outStart": 4.0,
+   "outEnd": 7.0,
+   "zoom": 1.6,
+   "x": 0.5,
+   "y": 0.35
+  },
+  {
+   "outStart": 7.0,
+   "outEnd": 30.0,
+   "zoom": 1.0,
+   "x": 0.5,
+   "y": 0.5
+  }
  ]
 }

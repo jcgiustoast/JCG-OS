@@ -111,7 +111,7 @@ def test_filler_inside_part_becomes_a_cut():
     assert 1 not in times
 
 
-def test_cut_window_is_wide_1080x608(tmp_path):
+def test_cut_window_is_wide_1920x1080(tmp_path):
     src, dst = tmp_path / "in.mp4", tmp_path / "podcast.mp4"
     subprocess.run(
         [
@@ -124,7 +124,7 @@ def test_cut_window_is_wide_1080x608(tmp_path):
     )
     cut_window(src, (1.0, 3.0), dst)
     info = probe(dst)
-    assert (info["width"], info["height"]) == (1080, 608)
+    assert (info["width"], info["height"]) == (1920, 1080)
     assert info["fps"] == pytest.approx(30, abs=0.01)
     assert info["duration"] == pytest.approx(2.0, abs=0.1)
     assert info["has_audio"]
@@ -295,3 +295,238 @@ def test_load_clip_reads_timed_drop(tmp_path):
         "drop": ["um yeah", {"words": "the", "at": 12.5}],
     }), encoding="utf-8")
     assert load_clip(tmp_path).drop == ["um yeah", {"words": "the", "at": 12.5}]
+
+
+# ---- v2: gentler cuts ----
+def test_half_second_gap_inside_a_part_is_kept():
+    words = [Word("so", 0.0, 0.3), Word("this", 0.8, 1.1), Word("works", 1.1, 1.4)]  # 0.5 s gap
+    spans, _ = clip_spans(words, [[0, 1, 2]], [])
+    assert len(spans) == 1
+
+
+def test_gap_near_a_second_inside_a_part_is_cut():
+    words = [Word("so", 0.0, 0.3), Word("this", 1.2, 1.5), Word("works", 1.5, 1.8)]  # 0.9 s gap
+    spans, _ = clip_spans(words, [[0, 1, 2]], [])
+    assert len(spans) == 2
+
+
+def test_cut_settings_come_from_layout():
+    from content.scripts.video.prep.edl import LAYOUT
+    assert LAYOUT["clip"]["cut"] == {"maxGap": 0.7, "pad": 0.15}
+
+
+def test_plan_finds_silences_at_the_gentler_length(tmp_path, monkeypatch):
+    from content.scripts.video.prep import clip as c
+    job = _job(tmp_path)
+    seen = {}
+
+    def fake(path, min_len=0.3):
+        seen["min_len"] = min_len
+        return []
+
+    monkeypatch.setattr(c, "detect_silences", fake)
+    c.build_clip_edl(job, words_from(TEXT))
+    assert seen["min_len"] == 0.7
+
+
+# ---- v2: catch the ums ----
+def test_um_prompt_has_ums_and_vocab():
+    from content.scripts.video.prep.clip import um_prompt
+    base = um_prompt([])
+    assert base.startswith("Um, so, uh, I- I think")
+    with_vocab = um_prompt(["CRO", "stat sig"])
+    assert with_vocab.startswith(base.rstrip("."))
+    assert "CRO" in with_vocab and "stat sig" in with_vocab
+
+
+def test_load_clip_reads_vocab_and_focus(tmp_path):
+    from content.scripts.video.prep.clip import INHERIT
+    src = tmp_path / "ep.mp4"
+    src.write_bytes(b"x")
+    (tmp_path / "clip.json").write_text(json.dumps({
+        "source": str(src), "window": [0, 30], "vocab": ["CRO"], "focus": {"x": 0.25, "y": 0.4},
+        "parts": [{"from": "a", "to": "b"}, {"from": "c", "to": "d", "focus": None},
+                  {"from": "e", "to": "f", "focus": {"x": 0.7, "y": 0.5}}],
+    }))
+    spec = load_clip(tmp_path)
+    assert spec.vocab == ["CRO"]
+    assert spec.focus == (0.25, 0.4)
+    assert [p.focus for p in spec.parts] == [INHERIT, None, (0.7, 0.5)]
+
+
+def test_load_clip_defaults_no_vocab_no_focus(tmp_path):
+    src = tmp_path / "ep.mp4"
+    src.write_bytes(b"x")
+    (tmp_path / "clip.json").write_text(json.dumps({
+        "source": str(src), "window": [0, 30], "parts": [{"from": "a", "to": "b"}]}))
+    spec = load_clip(tmp_path)
+    assert spec.vocab == [] and spec.focus is None
+
+
+def test_load_clip_bad_focus_stops(tmp_path):
+    src = tmp_path / "ep.mp4"
+    src.write_bytes(b"x")
+    for focus in ({"x": 1.4, "y": 0.5}, {"x": 0.5}, "middle"):
+        (tmp_path / "clip.json").write_text(json.dumps({
+            "source": str(src), "window": [0, 30], "focus": focus, "parts": [{"from": "a", "to": "b"}]}))
+        with pytest.raises(PrepError, match="focus"):
+            load_clip(tmp_path)
+
+
+# ---- v2: shots (motion) ----
+from content.scripts.video.prep.clip import plan_shots  # noqa: E402
+
+
+def _spans_at(*outs, hard=()):
+    return [{"srcStart": 0, "srcEnd": 1, "outStart": o, "hard": i in hard} for i, o in enumerate(outs)]
+
+
+def _check_cover(shots, duration):
+    assert shots[0]["outStart"] == 0
+    assert shots[-1]["outEnd"] == pytest.approx(duration)
+    for a, b in zip(shots, shots[1:]):
+        assert a["outEnd"] == b["outStart"]
+
+
+def test_shots_cover_the_clip_without_gaps():
+    starts = [i * 0.3 for i in range(100)]
+    shots = plan_shots(_spans_at(0.0), 30.0, [(0.3, 0.4)], starts)
+    _check_cover(shots, 30.0)
+    assert len(shots) > 4
+    assert all(3.0 - 1e-6 <= s["outEnd"] - s["outStart"] <= 5.0 + 1e-6 for s in shots)
+    zooms = [s["zoom"] for s in shots]
+    assert zooms[0] == 1.0 and 1.6 in zooms
+    assert all(a != b for a, b in zip(zooms, zooms[1:]))  # wide and close take turns
+    close = next(s for s in shots if s["zoom"] > 1)
+    assert (close["x"], close["y"]) == (0.3, 0.4)
+    assert (shots[0]["x"], shots[0]["y"]) == (0.5, 0.5)
+
+
+def test_shot_switch_lands_on_a_join_when_one_is_in_range():
+    starts = [i * 0.3 for i in range(40)]
+    shots = plan_shots(_spans_at(0.0, 3.55, 9.2), 12.0, [(0.3, 0.4)], starts)
+    assert shots[0]["outEnd"] == pytest.approx(3.55)
+    _check_cover(shots, 12.0)
+
+
+def test_shot_switch_falls_back_to_a_word_start():
+    starts = [0.0, 1.0, 2.0, 3.3, 4.1, 5.0, 6.0, 7.0, 8.0, 9.0]
+    shots = plan_shots(_spans_at(0.0), 10.0, [(0.3, 0.4)], starts)
+    assert shots[0]["outEnd"] == pytest.approx(4.1)
+
+
+def test_no_focus_means_one_wide_shot():
+    shots = plan_shots(_spans_at(0.0, 4.0), 20.0, [None], [i * 0.5 for i in range(40)])
+    assert shots == [{"outStart": 0, "outEnd": 20.0, "zoom": 1.0, "x": 0.5, "y": 0.5}]
+
+
+def test_part_without_focus_has_no_close_shots():
+    # part 1: 0-10 s with a focus; part 2: 10-30 s with focus null (the host's question)
+    starts = [i * 0.3 for i in range(100)]
+    shots = plan_shots(_spans_at(0.0, 10.0, hard=(1,)), 30.0, [(0.3, 0.4), None], starts)
+    _check_cover(shots, 30.0)
+    assert any(s["zoom"] > 1 for s in shots if s["outEnd"] <= 10.0)
+    assert all(s["zoom"] == 1.0 for s in shots if s["outEnd"] > 10.0)
+    assert all(a != b for a, b in zip(shots, shots[1:]))  # identical neighbours merged
+
+
+def test_short_tail_joins_the_shot_before():
+    shots = plan_shots(_spans_at(0.0), 6.0, [(0.3, 0.4)], [i * 0.3 for i in range(20)])
+    _check_cover(shots, 6.0)
+    assert all(s["outEnd"] - s["outStart"] >= 3.0 - 1e-6 for s in shots)
+
+
+def test_clip_edl_has_shots(tmp_path):
+    job = _job(tmp_path)
+    edl = build_clip_edl(job, words_from(TEXT), [])
+    _check_cover(edl["shots"], edl["duration"])
+
+
+# ---- v2: chart screens and screen limits ----
+LEVERS = ("so the levers are free gifts and the offer and shipping and then it grew 2 million and "
+          "15 % more and that was the end of it really")
+
+
+def _chart_job(tmp_path, screens):
+    src = tmp_path / "ep.mp4"
+    src.write_bytes(b"x")
+    (tmp_path / "clip.json").write_text(json.dumps({
+        "source": str(src), "window": [0, 60], "parts": [{"from": "so", "to": "really"}]}))
+    (tmp_path / "podcast.json").write_text(json.dumps({"window": [0, 60], "source": str(src)}))
+    (tmp_path / "screens.json").write_text(json.dumps({"key": [], "screens": screens}))
+    return tmp_path
+
+
+def test_chart_list_screen_in_edl(tmp_path):
+    job = _chart_job(tmp_path, [{"show": "chart", "from": "the levers", "to": "shipping", "title": "the levers",
+                                 "chart": {"kind": "list", "items": ["free gifts", "the offer", "shipping", "pricing"]}}])
+    edl = build_clip_edl(job, words_from(LEVERS), [])
+    ch = edl["screens"][0]
+    assert ch["show"] == "chart" and ch["title"] == "the levers"
+    assert ch["box"] == {"x": 60, "y": 300, "w": 880, "h": 700}
+    assert ch["captionBox"]["y"] == 300 + 700 + 40
+    items = ch["chart"]["items"]
+    assert ch["chart"]["kind"] == "list"
+    assert [i["text"] for i in items] == ["free gifts", "the offer", "shipping", "pricing"]
+    # "free gifts" is said at 1.2 s, the screen starts at "the" (0.3 s)
+    assert items[0]["at"] == pytest.approx(0.9, abs=0.02)
+    assert items[1]["at"] == pytest.approx(1.8, abs=0.02)
+    # "pricing" is never said there: staggered after half the draw time
+    assert items[3]["at"] == pytest.approx(0.75 + 3 * 0.4)
+    assert edl["units"]  # captions keep running under a chart
+
+
+def test_chart_bars_and_line_in_edl(tmp_path):
+    job = _chart_job(tmp_path, [
+        {"show": "chart", "from": "the levers", "to": "free gifts", "title": "what moves it",
+         "chart": {"kind": "line", "shape": "climb", "labels": {"end": "growth"}}},
+        {"show": "chart", "from": "it grew", "to": "more", "title": "2 million",
+         "chart": {"kind": "bars", "items": [{"label": "before", "value": 1}, {"label": "15%", "value": 2}]}},
+    ])
+    edl = build_clip_edl(job, words_from(LEVERS), [])
+    line, bars = edl["screens"]
+    assert line["chart"] == {"kind": "line", "shape": "climb", "labels": {"end": "growth"}}
+    assert [b["label"] for b in bars["chart"]["items"]] == ["before", "15%"]
+    assert bars["chart"]["items"][1]["value"] == 2
+    assert bars["chart"]["items"][0]["at"] == pytest.approx(0.75)  # not said: staggered
+    assert bars["chart"]["items"][1]["at"] == pytest.approx(1.5, abs=0.02)  # "15 %" said 1.5 s in
+
+
+def test_chart_number_not_said_stops(tmp_path):
+    job = _chart_job(tmp_path, [{"show": "chart", "from": "it grew", "to": "more", "title": "3 million",
+                                 "chart": {"kind": "list", "items": ["growth"]}}])
+    with pytest.raises(PrepError, match="Screen 1: Juan doesn't say “3” there"):
+        build_clip_edl(job, words_from(LEVERS), [])
+
+
+def test_screens_covering_over_half_stop(tmp_path):
+    job = _chart_job(tmp_path, [
+        {"show": "chart", "from": "so", "to": "grew", "title": "levers", "chart": {"kind": "list", "items": ["gifts"]}},
+        {"show": "text", "from": "2 million", "to": "end", "small": [], "big": "the end"},
+    ])
+    with pytest.raises(PrepError, match=r"Screens cover \d+% of the clip; keep them to half or less"):
+        build_clip_edl(job, words_from(LEVERS), [])
+
+
+def test_one_screen_too_long_stops(tmp_path):
+    job = _chart_job(tmp_path, [{"show": "chart", "from": "the levers", "to": "million", "title": "levers",
+                                 "chart": {"kind": "list", "items": ["gifts"]}}])
+    with pytest.raises(PrepError, match=r"Screen 1 lasts \d+\.\d s; 9 s at most — split it or end it sooner"):
+        build_clip_edl(job, words_from(LEVERS, step=0.7), [])
+
+
+def test_review_lists_chart_in_plain_words(tmp_path):
+    job = _chart_job(tmp_path, [{"show": "chart", "from": "the levers", "to": "shipping", "title": "the levers",
+                                 "chart": {"kind": "list", "items": ["free gifts", "the offer"]}}])
+    edl = build_clip_edl(job, words_from(LEVERS), [])
+    write_clip_review(edl, job / "review.md")
+    text = (job / "review.md").read_text(encoding="utf-8")
+    assert "chart (list) at 0.3 s for 3.0 s: the levers — free gifts, the offer" in text
+
+
+def test_review_shows_caption_groups(tmp_path):
+    job = _job(tmp_path)
+    edl = build_clip_edl(job, words_from(TEXT), [])
+    write_clip_review(edl, job / "review.md")
+    caps = (job / "review.md").read_text(encoding="utf-8").split("Captions as they appear")[1]
+    assert " / " in caps and "POST PURCHASE" in caps
