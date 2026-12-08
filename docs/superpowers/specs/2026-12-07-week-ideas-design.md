@@ -75,6 +75,10 @@ A new Sunday command, `/week-ideas`. It runs after `/week-review` and before `/w
 | Taylor Holiday | Topic and format | X TaylorHoliday (LinkedIn not found yet) |
 | Nik Sharma | Topic and format | X mrsharma (LinkedIn not found yet) |
 | Cody Plofker | Topic and format | X codyplof, LinkedIn cody-plofker |
+| Carl Weische | Topic and format (added by Juan 2026-12-08) | X CarlWeische |
+| Thomas Lalas | Topic and format (added by Juan 2026-12-08) | X lalasretention |
+| Matthew Holman | Topic and format (added by Juan 2026-12-08) | X subscriptiondoc |
+| Bryan Starck | Topic and format (added by Juan 2026-12-08) | X bryandstarck |
 
 Barry Hott and Dara Denney (in `/content-research`) are left off: they post mostly about ads, which Juan can't cover. Juan can add them back for format only.
 

@@ -1,5 +1,5 @@
 {
-  "_note": "Creators /week-ideas watches. Juan can add or remove people. per_week = posts asked for per platform each Sunday. Accounts checked against live profiles 2026-12-07. Taylor's and Nik's LinkedIn pages weren't found: paste their profile links to add them.",
+  "_note": "Creators /week-ideas watches. Juan can add or remove people. per_week = posts asked for per platform each Sunday. Accounts checked against live profiles 2026-12-07; Carl, Thomas, Matthew and Bryan added by Juan 2026-12-08 (X only). Taylor's and Nik's LinkedIn pages weren't found: paste their profile links to add them.",
   "creators": {
     "max": {
       "name": "Max Wellcopy",
@@ -49,6 +49,46 @@
       "per_week": {
         "x": 30,
         "linkedin": 10
+      }
+    },
+    "carl": {
+      "name": "Carl Weische",
+      "use": "topic and format",
+      "accounts": {
+        "x": "CarlWeische"
+      },
+      "per_week": {
+        "x": 30
+      }
+    },
+    "lala": {
+      "name": "Thomas Lalas",
+      "use": "topic and format",
+      "accounts": {
+        "x": "lalasretention"
+      },
+      "per_week": {
+        "x": 30
+      }
+    },
+    "subdoc": {
+      "name": "Matthew Holman (Subscription Doc)",
+      "use": "topic and format",
+      "accounts": {
+        "x": "subscriptiondoc"
+      },
+      "per_week": {
+        "x": 30
+      }
+    },
+    "bryan": {
+      "name": "Bryan Starck",
+      "use": "topic and format",
+      "accounts": {
+        "x": "bryandstarck"
+      },
+      "per_week": {
+        "x": 30
       }
     }
   }
